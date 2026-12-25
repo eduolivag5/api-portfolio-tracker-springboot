@@ -1,0 +1,55 @@
+package com.eduoliva.portfolioapi.repository;
+
+import com.eduoliva.portfolioapi.entity.Transaction;
+import com.eduoliva.portfolioapi.entity.enums.TransactionType;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+
+public interface TransactionRepository extends JpaRepository<Transaction, Long>, JpaSpecificationExecutor<Transaction> {
+
+    /** Sumas brutas, sin las devoluciones (que no son ingresos). */
+    @Query("""
+            select new com.eduoliva.portfolioapi.repository.AmountRow(
+                c.id, c.name, t.currency, t.transactionDate, sum(t.amount))
+            from Transaction t left join t.category c
+            where t.type = :type and t.reimbursedTransaction is null and t.transactionDate between :from and :to
+            group by c.id, c.name, t.currency, t.transactionDate
+            """)
+    List<AmountRow> sumAmounts(@Param("type") TransactionType type,
+                               @Param("from") LocalDate from,
+                               @Param("to") LocalDate to);
+
+    /** Devoluciones de los gastos del periodo, con la categoria y la fecha del gasto. */
+    @Query("""
+            select new com.eduoliva.portfolioapi.repository.AmountRow(
+                c.id, c.name, e.currency, e.transactionDate, sum(r.amount))
+            from Transaction r join r.reimbursedTransaction e left join e.category c
+            where e.transactionDate between :from and :to
+            group by c.id, c.name, e.currency, e.transactionDate
+            """)
+    List<AmountRow> sumReimbursements(@Param("from") LocalDate from, @Param("to") LocalDate to);
+
+    @Query("select coalesce(sum(r.amount), 0) from Transaction r where r.reimbursedTransaction.id = :expenseId")
+    BigDecimal reimbursedAmount(@Param("expenseId") Long expenseId);
+
+    interface ReimbursedTotal {
+        Long getExpenseId();
+
+        BigDecimal getTotal();
+    }
+
+    @Query("""
+            select r.reimbursedTransaction.id as expenseId, sum(r.amount) as total
+            from Transaction r where r.reimbursedTransaction is not null
+            group by r.reimbursedTransaction.id
+            """)
+    List<ReimbursedTotal> reimbursedAmounts();
+
+    List<Transaction> findByReimbursedTransactionIdOrderByTransactionDateAscIdAsc(Long expenseId);
+}
