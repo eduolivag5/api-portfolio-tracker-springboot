@@ -62,6 +62,20 @@ class FinanceProductsTests {
     }
 
     @Test
+    void housingAndSharedAccounts() {
+        assertThatThrownBy(() -> account("Vivienda", AccountType.HOUSING, "1", null, null, null, null))
+                .isInstanceOf(BusinessException.class);
+
+        Long housing = account("Vivienda", AccountType.HOUSING, "12000", "2", null, null, null);
+        Long shared = account("Pareja", AccountType.SHARED, "800", null, null, null, null);
+        em.flush();
+
+        assertThat(accounts.interestEstimate(housing).annualInterest()).isEqualByComparingTo("240");
+        assertThat(accounts.findById(shared).liability()).isFalse();
+        assertThat(accounts.totalBalance()).isEqualByComparingTo("12800");
+    }
+
+    @Test
     void validatesProductData() {
         assertThatThrownBy(() -> account("A", AccountType.REMUNERATED, "1", null, null, null, null))
                 .isInstanceOf(BusinessException.class);

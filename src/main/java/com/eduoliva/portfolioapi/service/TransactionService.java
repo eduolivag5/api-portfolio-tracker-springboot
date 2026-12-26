@@ -31,6 +31,7 @@ public class TransactionService {
     private final CategoryService categoryService;
     private final AccountService accountService;
     private final TransactionTotals totals;
+    private final AccountBalanceService balanceService;
 
     @Transactional(readOnly = true)
     public List<TransactionResponse> search(LocalDate from, LocalDate to, TransactionType type,
@@ -142,18 +143,23 @@ public class TransactionService {
         apply(transaction, request);
         transactionRepository.save(transaction);
         validateReimbursements(transaction);
+        balanceService.recalculate(transaction.getAccount());
         return toResponse(transaction);
     }
 
     public TransactionResponse update(Long id, TransactionRequest request) {
         Transaction transaction = getEntity(id);
+        var previousAccount = transaction.getAccount();
         apply(transaction, request);
         validateReimbursements(transaction);
+        balanceService.recalculate(previousAccount, transaction.getAccount());
         return toResponse(transaction);
     }
 
     public void delete(Long id) {
-        transactionRepository.delete(getEntity(id));
+        Transaction transaction = getEntity(id);
+        transactionRepository.delete(transaction);
+        balanceService.recalculate(transaction.getAccount());
     }
 
     private Transaction getEntity(Long id) {

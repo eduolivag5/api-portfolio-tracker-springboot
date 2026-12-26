@@ -32,7 +32,7 @@ public class CryptoAsset extends BaseEntity {
     private BigDecimal currentPrice;
 
     @Column(name = "price_currency", nullable = false, length = 3)
-    private String priceCurrency = "EUR";
+    private String priceCurrency = "USD";
 
     @Column(name = "price_updated_at")
     private Instant priceUpdatedAt;

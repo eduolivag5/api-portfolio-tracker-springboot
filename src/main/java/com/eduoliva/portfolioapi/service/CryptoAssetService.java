@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.MathContext;
 import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -76,11 +77,22 @@ public class CryptoAssetService {
 
     @Transactional(readOnly = true)
     public List<CryptoHoldingResponse> holdings() {
+        return holdings(null);
+    }
+
+    /**
+     * Posiciones con los importes (invertido, valor, ganancia) en {@code currency}, o en la moneda del precio de
+     * cada cripto si es {@code null}. Los precios siguen en la moneda del precio.
+     */
+    @Transactional(readOnly = true)
+    public List<CryptoHoldingResponse> holdings(String currency) {
         Map<Long, List<CryptoTransaction>> byAsset = transactionRepository.findAll().stream()
+                .sorted(Comparator.comparing(CryptoTransaction::getTransactionDate))
                 .collect(Collectors.groupingBy(t -> t.getAsset().getId()));
         CurrencyConverter converter = exchangeRateService.converter();
+        LocalDate today = LocalDate.now();
         return assetRepository.findAllByOrderBySymbolAsc().stream()
-                .map(a -> computeHolding(a, byAsset.getOrDefault(a.getId(), List.of()), converter))
+                .map(a -> computeHolding(a, byAsset.getOrDefault(a.getId(), List.of()), converter, currency, today))
                 .toList();
     }
 
@@ -96,74 +108,152 @@ public class CryptoAssetService {
                 .collect(Collectors.groupingBy(t -> t.getAsset().getId()));
         CurrencyConverter converter = exchangeRateService.converter();
         return assetRepository.findAllByOrderBySymbolAsc().stream()
-                .map(a -> computeHolding(a, byAsset.getOrDefault(a.getId(), List.of()), converter))
+                .map(a -> computeHolding(a, byAsset.getOrDefault(a.getId(), List.of()), converter, null, date))
                 .toList();
     }
 
     @Transactional(readOnly = true)
     public CryptoHoldingResponse holding(Long assetId) {
-        CryptoAsset asset = getEntity(assetId);
-        return computeHolding(asset, transactionRepository.findByAssetIdOrderByTransactionDateAsc(assetId),
-                exchangeRateService.converter());
+        return holding(assetId, null);
     }
 
-    /** Los importes se pasan a la moneda del activo al cambio del dia de cada operacion. */
-    private CryptoHoldingResponse computeHolding(CryptoAsset asset, List<CryptoTransaction> txs,
-                                                 CurrencyConverter converter) {
+    /** Como {@link #holdings(String)}, para una sola cripto. */
+    @Transactional(readOnly = true)
+    public CryptoHoldingResponse holding(Long assetId, String currency) {
+        CryptoAsset asset = getEntity(assetId);
+        return computeHolding(asset, transactionRepository.findByAssetIdOrderByTransactionDateAsc(assetId),
+                exchangeRateService.converter(), currency, LocalDate.now());
+    }
+
+    /** Orden en el que se aplican las operaciones: por fecha y, a igual fecha, por orden de alta (las nuevas, al final). */
+    static final Comparator<CryptoTransaction> CHRONOLOGICAL = Comparator.comparing(CryptoTransaction::getTransactionDate)
+            .thenComparing(CryptoTransaction::getId, Comparator.nullsLast(Comparator.naturalOrder()));
+
+    /**
+     * Comprueba que, recorriendo las operaciones por fecha, nunca se vende, se saca o se paga en comisiones
+     * mas cantidad de la que hay en cartera.
+     */
+    void checkQuantities(CryptoAsset asset, List<CryptoTransaction> txs) {
         BigDecimal quantity = BigDecimal.ZERO;
-        BigDecimal boughtQty = BigDecimal.ZERO;
+        for (CryptoTransaction t : txs.stream().sorted(CHRONOLOGICAL).toList()) {
+            BigDecimal out = t.getType().isInflow() ? t.getQuantity().negate() : t.getQuantity();
+            if (isOwnCoinFee(t, asset)) {
+                out = out.add(t.getFee());
+            }
+            if (out.compareTo(quantity) > 0) {
+                throw new BusinessException("El " + t.getTransactionDate().toLocalDate() + " solo tenias "
+                        + quantity.stripTrailingZeros().toPlainString() + " " + asset.getSymbol()
+                        + ": no puedes vender ni sacar mas de lo que tienes");
+            }
+            quantity = quantity.subtract(out);
+        }
+    }
+
+    /**
+     * Recorre las operaciones por fecha con el metodo del coste medio:
+     * <ul>
+     *   <li>Compra: suma la cantidad y su coste (comisiones en fiat incluidas).</li>
+     *   <li>Venta: saca la parte proporcional del coste; lo cobrado (menos comisiones) menos ese coste es
+     *       beneficio realizado.</li>
+     *   <li>Entrada (de otra wallet propia): entra al coste medio que hubiera; sin coste si no habia nada.
+     *       Salida: saca la parte proporcional del coste, sin beneficio.</li>
+     *   <li>Staking y airdrop: entran sin coste (todo su valor es beneficio).</li>
+     *   <li>Comision pagada en la propia cripto: reduce la cantidad, no el coste.</li>
+     * </ul>
+     * Las compras y ventas se pasan a la moneda de los importes al cambio del dia de cada operacion; el valor
+     * actual, al cambio de {@code valuationDate}. El coste medio va en la moneda del precio.
+     */
+    private CryptoHoldingResponse computeHolding(CryptoAsset asset, List<CryptoTransaction> txs,
+                                                 CurrencyConverter converter, String currency, LocalDate valuationDate) {
+        String priceCurrency = asset.getPriceCurrency();
+        String amountCurrency = currency != null ? currency : priceCurrency;
+        BigDecimal quantity = BigDecimal.ZERO;
+        // Coste de lo que hay en cartera, en la moneda de los importes y en la del precio
+        BigDecimal cost = BigDecimal.ZERO;
+        BigDecimal costInPriceCurrency = BigDecimal.ZERO;
         BigDecimal invested = BigDecimal.ZERO;
         BigDecimal soldProceeds = BigDecimal.ZERO;
+        BigDecimal realized = BigDecimal.ZERO;
 
-        for (CryptoTransaction t : txs) {
+        for (CryptoTransaction t : txs.stream().sorted(CHRONOLOGICAL).toList()) {
             BigDecimal q = t.getQuantity();
-            quantity = t.getType().isInflow() ? quantity.add(q) : quantity.subtract(q);
-
-            if (t.getType() == CryptoTransactionType.BUY) {
-                BigDecimal fiat = tradeAmount(t, asset, converter);
-                BigDecimal fiatFee = fiatFee(t, asset, converter);
-                boughtQty = boughtQty.add(q);
-                invested = invested.add(fiat).add(fiatFee);
-            } else if (t.getType() == CryptoTransactionType.SELL) {
-                BigDecimal fiat = tradeAmount(t, asset, converter);
-                BigDecimal fiatFee = fiatFee(t, asset, converter);
-                soldProceeds = soldProceeds.add(fiat).subtract(fiatFee);
+            switch (t.getType()) {
+                case BUY -> {
+                    BigDecimal amount = tradeAmount(t, amountCurrency, converter).add(fiatFee(t, asset, amountCurrency, converter));
+                    invested = invested.add(amount);
+                    cost = cost.add(amount);
+                    costInPriceCurrency = costInPriceCurrency.add(tradeAmount(t, priceCurrency, converter))
+                            .add(fiatFee(t, asset, priceCurrency, converter));
+                    quantity = quantity.add(q);
+                }
+                case SELL, TRANSFER_OUT -> {
+                    // Si los datos no cuadran (se saca mas de lo que hay), sale todo el coste
+                    BigDecimal share = quantity.signum() > 0 && q.compareTo(quantity) < 0
+                            ? q.divide(quantity, MathContext.DECIMAL128) : BigDecimal.ONE;
+                    BigDecimal soldCost = cost.multiply(share);
+                    if (t.getType() == CryptoTransactionType.SELL) {
+                        BigDecimal proceeds = tradeAmount(t, amountCurrency, converter).subtract(fiatFee(t, asset, amountCurrency, converter));
+                        soldProceeds = soldProceeds.add(proceeds);
+                        realized = realized.add(proceeds).subtract(soldCost);
+                    }
+                    cost = cost.subtract(soldCost);
+                    costInPriceCurrency = costInPriceCurrency.subtract(costInPriceCurrency.multiply(share));
+                    quantity = quantity.subtract(q);
+                }
+                case TRANSFER_IN -> {
+                    if (quantity.signum() > 0) {
+                        BigDecimal ratio = q.divide(quantity, MathContext.DECIMAL128);
+                        cost = cost.add(cost.multiply(ratio));
+                        costInPriceCurrency = costInPriceCurrency.add(costInPriceCurrency.multiply(ratio));
+                    }
+                    quantity = quantity.add(q);
+                }
+                case STAKING_REWARD, AIRDROP -> quantity = quantity.add(q);
             }
-            // Comision pagada en la propia cripto: reduce la cantidad
-            if (t.getFee() != null && asset.getSymbol().equalsIgnoreCase(t.getFeeCurrency())) {
+            if (isOwnCoinFee(t, asset)) {
                 quantity = quantity.subtract(t.getFee());
             }
         }
 
-        BigDecimal avgBuyPrice = boughtQty.signum() > 0
-                ? invested.divide(boughtQty, 10, RoundingMode.HALF_UP)
-                : null;
+        boolean holds = quantity.signum() > 0;
+        if (!holds) {
+            cost = BigDecimal.ZERO;
+            costInPriceCurrency = BigDecimal.ZERO;
+        }
+        BigDecimal averageCost = holds ? costInPriceCurrency.divide(quantity, 10, RoundingMode.HALF_UP) : null;
+        BigDecimal costBasis = cost.setScale(2, RoundingMode.HALF_UP);
         BigDecimal currentValue = asset.getCurrentPrice() != null
-                ? quantity.multiply(asset.getCurrentPrice()).setScale(2, RoundingMode.HALF_UP)
+                ? converter.convert(quantity.multiply(asset.getCurrentPrice()), priceCurrency, amountCurrency, valuationDate)
+                        .setScale(2, RoundingMode.HALF_UP)
                 : null;
-        BigDecimal unrealized = (currentValue != null && avgBuyPrice != null)
-                ? currentValue.subtract(quantity.multiply(avgBuyPrice)).setScale(2, RoundingMode.HALF_UP)
-                : null;
+        BigDecimal unrealized = currentValue != null ? currentValue.subtract(costBasis) : null;
+        BigDecimal realizedRounded = realized.setScale(2, RoundingMode.HALF_UP);
+        // Sin precio, el beneficio total solo se conoce si ya no queda nada
+        BigDecimal total = unrealized != null ? unrealized.add(realizedRounded) : (holds ? null : realizedRounded);
 
         return new CryptoHoldingResponse(asset.getId(), asset.getSymbol(), asset.getName(),
                 quantity.stripTrailingZeros(), invested.setScale(2, RoundingMode.HALF_UP),
-                soldProceeds.setScale(2, RoundingMode.HALF_UP), avgBuyPrice, asset.getCurrentPrice(),
-                currentValue, unrealized, asset.getPriceCurrency());
+                soldProceeds.setScale(2, RoundingMode.HALF_UP), averageCost, asset.getCurrentPrice(),
+                currentValue, costBasis, unrealized, realizedRounded, total, amountCurrency, priceCurrency);
     }
 
-    private BigDecimal tradeAmount(CryptoTransaction t, CryptoAsset asset, CurrencyConverter converter) {
+    private static boolean isOwnCoinFee(CryptoTransaction t, CryptoAsset asset) {
+        return t.getFee() != null && asset.getSymbol().equalsIgnoreCase(t.getFeeCurrency());
+    }
+
+    private BigDecimal tradeAmount(CryptoTransaction t, String currency, CurrencyConverter converter) {
         return converter.convert(t.getQuantity().multiply(t.getPricePerUnit()), t.getFiatCurrency(),
-                asset.getPriceCurrency(), t.getTransactionDate().toLocalDate());
+                currency, t.getTransactionDate().toLocalDate());
     }
 
-    private BigDecimal fiatFee(CryptoTransaction t, CryptoAsset asset, CurrencyConverter converter) {
+    private BigDecimal fiatFee(CryptoTransaction t, CryptoAsset asset, String currency, CurrencyConverter converter) {
         if (!isFiatFee(t, asset)) {
             return BigDecimal.ZERO;
         }
         // La comision puede estar en otra cripto (ej. BNB), sin tipo de cambio: se suma tal cual
-        boolean convertible = converter.supports(t.getFeeCurrency()) && converter.supports(asset.getPriceCurrency());
+        boolean convertible = converter.supports(t.getFeeCurrency()) && converter.supports(currency);
         return convertible
-                ? converter.convert(t.getFee(), t.getFeeCurrency(), asset.getPriceCurrency(), t.getTransactionDate().toLocalDate())
+                ? converter.convert(t.getFee(), t.getFeeCurrency(), currency, t.getTransactionDate().toLocalDate())
                 : t.getFee();
     }
 

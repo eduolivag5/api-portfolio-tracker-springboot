@@ -7,6 +7,7 @@ import com.eduoliva.portfolioapi.dto.TransactionResponse;
 import com.eduoliva.portfolioapi.dto.UpcomingTransactionResponse;
 import com.eduoliva.portfolioapi.entity.Category;
 import com.eduoliva.portfolioapi.entity.RecurringTransaction;
+import com.eduoliva.portfolioapi.entity.Account;
 import com.eduoliva.portfolioapi.entity.Transaction;
 import com.eduoliva.portfolioapi.entity.enums.TransactionType;
 import com.eduoliva.portfolioapi.exception.BusinessException;
@@ -37,6 +38,7 @@ public class RecurringTransactionService {
     private final TransactionRepository transactionRepository;
     private final CategoryService categoryService;
     private final AccountService accountService;
+    private final AccountBalanceService balanceService;
 
     @Transactional(readOnly = true)
     public List<RecurringTransactionResponse> findAll(Boolean subscription, Boolean active, TransactionType type) {
@@ -81,15 +83,18 @@ public class RecurringTransactionService {
     public List<TransactionResponse> generateDue() {
         LocalDate today = LocalDate.now();
         List<TransactionResponse> generated = new ArrayList<>();
+        List<Account> touched = new ArrayList<>();
         for (RecurringTransaction r : recurringRepository.findDueForUpdate(today)) {
             while (r.getNextDate() != null && !r.getNextDate().isAfter(today)) {
                 LocalDate date = r.getNextDate();
-                generated.add(TransactionResponse.from(transactionRepository.save(toTransaction(r, date)),
-                        BigDecimal.ZERO));
+                Transaction transaction = transactionRepository.save(toTransaction(r, date));
+                touched.add(transaction.getAccount());
+                generated.add(TransactionResponse.from(transaction, BigDecimal.ZERO));
                 r.setLastGeneratedDate(date);
                 r.setNextDate(r.occurrenceOnOrAfter(date.plusDays(1)));
             }
         }
+        balanceService.recalculate(touched.toArray(Account[]::new));
         return generated;
     }
 

@@ -21,7 +21,7 @@ public record AccountRequest(
 
         @Schema(description = """
                 Tipo de cuenta: `CHECKING` (corriente), `SAVINGS` (ahorro), `REMUNERATED` (remunerada), \
-                `DEPOSIT` (deposito a plazo), `INVESTMENT`, `BROKER`, `PENSION`, `CASH` (efectivo), \
+                `DEPOSIT` (deposito a plazo), `HOUSING` (cuenta vivienda), `SHARED` (compartida), `INVESTMENT`, `BROKER`, `PENSION`, `CASH` (efectivo), \
                 `LOAN` (prestamo), `MORTGAGE` (hipoteca), `CREDIT_CARD` (tarjeta de credito) u `OTHER`""",
                 example = "CHECKING")
         @NotNull AccountType type,
@@ -38,7 +38,7 @@ public record AccountRequest(
         @Schema(description = "Si la cuenta esta activa. Por defecto `true`", example = "true")
         Boolean active,
 
-        @Schema(description = "Interes nominal anual (TIN) en %. Obligatorio en `REMUNERATED`, `DEPOSIT`, `LOAN` y `MORTGAGE`", example = "2.50")
+        @Schema(description = "Interes nominal anual (TIN) en %. Obligatorio en `REMUNERATED`, `DEPOSIT`, `HOUSING`, `LOAN` y `MORTGAGE`", example = "2.50")
         @PositiveOrZero @DecimalMax("999") BigDecimal annualInterestRate,
 
         @Schema(description = "Cada cuanto se abonan los intereses. Si se omite, al vencimiento o desconocido", example = "MONTHLY")

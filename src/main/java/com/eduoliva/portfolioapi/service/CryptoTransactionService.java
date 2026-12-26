@@ -11,6 +11,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
@@ -21,6 +22,7 @@ public class CryptoTransactionService {
 
     private final CryptoTransactionRepository transactionRepository;
     private final CryptoAssetService assetService;
+    private final ExchangeRateUpdater rateUpdater;
 
     @Transactional(readOnly = true)
     public List<CryptoTransactionResponse> findAll(Long assetId) {
@@ -38,17 +40,39 @@ public class CryptoTransactionService {
     public CryptoTransactionResponse create(CryptoTransactionRequest request) {
         CryptoTransaction tx = new CryptoTransaction();
         apply(tx, request);
+        checkQuantities(tx.getAsset().getId(), null, tx);
         return CryptoTransactionResponse.from(transactionRepository.save(tx));
     }
 
     public CryptoTransactionResponse update(Long id, CryptoTransactionRequest request) {
         CryptoTransaction tx = getEntity(id);
+        // Se valida con una copia antes de tocar la operacion guardada
+        CryptoTransaction candidate = new CryptoTransaction();
+        apply(candidate, request);
+        checkQuantities(candidate.getAsset().getId(), id, candidate);
+        if (!tx.getAsset().getId().equals(candidate.getAsset().getId())) {
+            checkQuantities(tx.getAsset().getId(), id, null);
+        }
         apply(tx, request);
         return CryptoTransactionResponse.from(tx);
     }
 
+    /** Falla si, sin esta operacion, alguna venta o salida posterior se queda sin saldo. */
     public void delete(Long id) {
-        transactionRepository.delete(getEntity(id));
+        CryptoTransaction tx = getEntity(id);
+        checkQuantities(tx.getAsset().getId(), id, null);
+        transactionRepository.delete(tx);
+    }
+
+    /** Operaciones de la cripto sin la {@code excluded} y con la {@code added}: nunca se saca mas de lo que hay. */
+    private void checkQuantities(Long assetId, Long excluded, CryptoTransaction added) {
+        List<CryptoTransaction> txs = new ArrayList<>(transactionRepository.findByAssetIdOrderByTransactionDateAsc(assetId).stream()
+                .filter(t -> !t.getId().equals(excluded))
+                .toList());
+        if (added != null) {
+            txs.add(added);
+        }
+        assetService.checkQuantities(assetService.getEntity(assetId), txs);
     }
 
     private CryptoTransaction getEntity(Long id) {
@@ -77,5 +101,8 @@ public class CryptoTransactionService {
         tx.setPlatform(request.platform());
         tx.setTxHash(request.txHash());
         tx.setNotes(request.notes());
+        // Para pasar el importe a la moneda base y a la del precio (USD) hacen falta los tipos de cambio de ese dia
+        rateUpdater.ensure(tx.getFiatCurrency(), tx.getTransactionDate().toLocalDate());
+        rateUpdater.ensure(tx.getAsset().getPriceCurrency(), tx.getTransactionDate().toLocalDate());
     }
 }

@@ -27,6 +27,7 @@ public class TransferService {
     private final TransferRepository transferRepository;
     private final AccountService accountService;
     private final ExchangeRateService exchangeRateService;
+    private final AccountBalanceService balanceService;
 
     @Transactional(readOnly = true)
     public List<TransferResponse> search(LocalDate from, LocalDate to, Long accountId) {
@@ -54,17 +55,24 @@ public class TransferService {
     public TransferResponse create(TransferRequest request) {
         Transfer transfer = new Transfer();
         apply(transfer, request);
-        return TransferResponse.from(transferRepository.save(transfer));
+        transferRepository.save(transfer);
+        balanceService.recalculate(transfer.getFromAccount(), transfer.getToAccount());
+        return TransferResponse.from(transfer);
     }
 
     public TransferResponse update(Long id, TransferRequest request) {
         Transfer transfer = getEntity(id);
+        Account previousFrom = transfer.getFromAccount();
+        Account previousTo = transfer.getToAccount();
         apply(transfer, request);
+        balanceService.recalculate(previousFrom, previousTo, transfer.getFromAccount(), transfer.getToAccount());
         return TransferResponse.from(transfer);
     }
 
     public void delete(Long id) {
-        transferRepository.delete(getEntity(id));
+        Transfer transfer = getEntity(id);
+        transferRepository.delete(transfer);
+        balanceService.recalculate(transfer.getFromAccount(), transfer.getToAccount());
     }
 
     private Transfer getEntity(Long id) {

@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -52,4 +53,14 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long>,
     List<ReimbursedTotal> reimbursedAmounts();
 
     List<Transaction> findByReimbursedTransactionIdOrderByTransactionDateAscIdAsc(Long expenseId);
+
+    /** Movimientos de una cuenta posteriores a un saldo anotado: de dias siguientes, o del mismo dia pero creados despues. */
+    @Query("""
+            select t from Transaction t
+            where t.account.id = :accountId
+              and (t.transactionDate > :date or (t.transactionDate = :date and t.createdAt >= :since))
+            """)
+    List<Transaction> findAfterBalance(@Param("accountId") Long accountId,
+                                       @Param("date") LocalDate date,
+                                       @Param("since") Instant since);
 }

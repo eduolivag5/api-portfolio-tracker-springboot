@@ -11,6 +11,10 @@ public enum AccountType {
     REMUNERATED,
     /** Deposito a plazo fijo. */
     DEPOSIT,
+    /** Cuenta vivienda: ahorro para la compra de la vivienda habitual, con interes anual. */
+    HOUSING,
+    /** Cuenta compartida (p. ej. para los gastos en pareja). */
+    SHARED,
     INVESTMENT,
     BROKER,
     PENSION,

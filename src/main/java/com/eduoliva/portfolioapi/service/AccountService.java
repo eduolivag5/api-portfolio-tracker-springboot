@@ -31,6 +31,7 @@ public class AccountService {
     private final AccountRepository accountRepository;
     private final AccountBalanceSnapshotRepository snapshotRepository;
     private final ExchangeRateService exchangeRateService;
+    private final AccountBalanceService balanceService;
 
     @Transactional(readOnly = true)
     public List<AccountResponse> findAll(boolean onlyActive) {
@@ -114,7 +115,7 @@ public class AccountService {
         return AccountResponse.from(account);
     }
 
-    /** Actualiza el saldo y lo guarda en el historico. Si la fecha es anterior a hoy, solo se guarda en el historico. */
+    /** Guarda el saldo en el historico. El saldo actual sera este mas los movimientos y traspasos posteriores. */
     public BalanceSnapshotResponse updateBalance(Long id, BalanceUpdateRequest request) {
         Account account = getEntity(id);
         if (account.getType().isAmortizable() && request.balance().signum() < 0) {
@@ -122,14 +123,8 @@ public class AccountService {
         }
         LocalDate date = request.date() != null ? request.date() : LocalDate.now();
         AccountBalanceSnapshot snapshot = recordSnapshot(account, request.balance(), date, request.notes());
-
-        boolean isLatest = snapshotRepository
-                .findFirstByAccountIdAndSnapshotDateLessThanEqualOrderBySnapshotDateDesc(id, LocalDate.now())
-                .map(s -> !s.getSnapshotDate().isAfter(date))
-                .orElse(true);
-        if (isLatest) {
-            account.setCurrentBalance(request.balance());
-        }
+        // El saldo actual parte del ultimo saldo anotado y suma los movimientos posteriores
+        balanceService.recalculate(account);
         return BalanceSnapshotResponse.from(snapshot);
     }
 
@@ -168,7 +163,8 @@ public class AccountService {
 
     private void validateProduct(AccountRequest request) {
         AccountType type = request.type();
-        boolean needsRate = type == AccountType.REMUNERATED || type == AccountType.DEPOSIT || type.isAmortizable();
+        boolean needsRate = type == AccountType.REMUNERATED || type == AccountType.DEPOSIT || type == AccountType.HOUSING
+                || type.isAmortizable();
         if (needsRate && request.annualInterestRate() == null) {
             throw new BusinessException("annualInterestRate es obligatorio en cuentas de tipo " + type);
         }
