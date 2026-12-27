@@ -1,7 +1,10 @@
 package com.eduoliva.portfolioapi.config;
 
 import io.swagger.v3.oas.models.OpenAPI;
+import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.info.Info;
+import io.swagger.v3.oas.models.security.SecurityRequirement;
+import io.swagger.v3.oas.models.security.SecurityScheme;
 import io.swagger.v3.oas.models.tags.Tag;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -15,6 +18,10 @@ import java.util.List;
 @Configuration
 public class OpenApiConfig {
 
+    /** Nombre del esquema de seguridad (JWT en la cabecera Authorization). */
+    public static final String BEARER_AUTH = "bearerAuth";
+
+    public static final String TAG_AUTH = "Autenticacion";
     public static final String TAG_ACCOUNTS = "Cuentas";
     public static final String TAG_CATEGORIES = "Categorias";
     public static final String TAG_TRANSACTIONS = "Movimientos";
@@ -32,6 +39,10 @@ public class OpenApiConfig {
     @Bean
     public OpenAPI portfolioOpenApi() {
         return new OpenAPI()
+                .components(new Components().addSecuritySchemes(BEARER_AUTH, new SecurityScheme()
+                        .type(SecurityScheme.Type.HTTP).scheme("bearer").bearerFormat("JWT")
+                        .description("Token de POST /api/auth/login")))
+                .addSecurityItem(new SecurityRequirement().addList(BEARER_AUTH))
                 .info(new Info()
                         .title("Portfolio API")
                         .version("0.0.1")
@@ -39,6 +50,9 @@ public class OpenApiConfig {
                                 API de finanzas personales: cuentas y su historico de saldos, ingresos y gastos \
                                 por categoria, recurrentes y suscripciones, presupuestos mensuales, resumenes mensuales de ahorro \
                                 y carteras de inversion (acciones, ETF, fondos...) y de criptomonedas.
+
+                                **Autenticacion**: todos los endpoints salvo `POST /api/auth/login` exigen la cabecera \
+                                `Authorization: Bearer <token>`, con el token que devuelve el login.
 
                                 **Convenciones**
                                 - Fechas en formato ISO: `yyyy-MM-dd` (fecha y hora: `yyyy-MM-dd'T'HH:mm:ss`).
@@ -48,6 +62,7 @@ public class OpenApiConfig {
                                 - Los errores se devuelven en formato `application/problem+json` (RFC 9457). \
                                 Los errores de validacion incluyen la propiedad `errors` con el mensaje de cada campo."""))
                 .tags(List.of(
+                        new Tag().name(TAG_AUTH).description("Login: devuelve el JWT que exigen el resto de endpoints"),
                         new Tag().name(TAG_ACCOUNTS).description("Cuentas bancarias, remuneradas, depositos, de inversion, efectivo, prestamos, tarjetas... y su historico de saldos"),
                         new Tag().name(TAG_CATEGORIES).description("Categorias para clasificar ingresos y gastos"),
                         new Tag().name(TAG_TRANSACTIONS).description("Ingresos y gastos"),

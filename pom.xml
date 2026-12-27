@@ -43,6 +43,16 @@
             <artifactId>spring-boot-starter-webmvc</artifactId>
         </dependency>
 
+        <!-- Autenticacion: login con usuario y contrasena que devuelve un JWT; el resto de endpoints lo exigen -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-security</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-oauth2-resource-server</artifactId>
+        </dependency>
+
         <!-- Documentacion OpenAPI + Swagger UI (/swagger-ui.html) -->
         <dependency>
             <groupId>org.springdoc</groupId>
