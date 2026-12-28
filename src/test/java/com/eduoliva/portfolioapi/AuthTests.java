@@ -45,7 +45,7 @@ class AuthTests {
     @Test
     void validCredentialsReturnATokenThatOpensTheApi() throws Exception {
         String ip = newIp();
-        String body = mvc.perform(login("test-user", "test-password", ip))
+        String body = mvc.perform(login("test-password", ip))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("AUTHENTICATED")) // sin passkeys registradas basta la contrasena
                 .andExpect(jsonPath("$.tokenType").value("Bearer"))
@@ -58,25 +58,24 @@ class AuthTests {
     }
 
     @Test
-    void wrongUserOrPasswordIsRejected() throws Exception {
-        String ip = newIp();
-        mvc.perform(login("test-user", "otra", ip)).andExpect(status().isUnauthorized())
+    void wrongPasswordIsRejected() throws Exception {
+        mvc.perform(login("otra", newIp())).andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.detail").value("Clave incorrecta"))
                 .andExpect(jsonPath("$.token").doesNotExist());
-        mvc.perform(login("otro", "test-password", ip)).andExpect(status().isUnauthorized());
     }
 
     @Test
     void tooManyFailuresBlockTheIpEvenWithTheRightPassword() throws Exception {
         String ip = newIp();
         for (int i = 0; i < 3; i++) { // app.auth.max-failed-attempts=3 en los tests
-            mvc.perform(login("test-user", "mal", ip)).andExpect(status().isUnauthorized());
+            mvc.perform(login("mal", ip)).andExpect(status().isUnauthorized());
         }
-        mvc.perform(login("test-user", "test-password", ip))
+        mvc.perform(login("test-password", ip))
                 .andExpect(status().isTooManyRequests())
                 .andExpect(header().exists(HttpHeaders.RETRY_AFTER));
 
         // Otra IP no queda afectada
-        mvc.perform(login("test-user", "test-password", newIp())).andExpect(status().isOk());
+        mvc.perform(login("test-password", newIp())).andExpect(status().isOk());
     }
 
     @Test
@@ -112,11 +111,11 @@ class AuthTests {
                 .andExpect(status().isForbidden());
     }
 
-    private MockHttpServletRequestBuilder login(String username, String password, String ip) {
+    private MockHttpServletRequestBuilder login(String password, String ip) {
         return post("/api/auth/login")
                 .with(fromIp(ip))
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"username\":\"" + username + "\",\"password\":\"" + password + "\"}");
+                .content("{\"password\":\"" + password + "\"}");
     }
 
     private String token(String issuer, Instant issuedAt, Instant expiresAt) {

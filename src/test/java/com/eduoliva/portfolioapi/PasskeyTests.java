@@ -153,7 +153,7 @@ class PasskeyTests {
     private ResultActions login(String ip) throws Exception {
         return mvc.perform(post("/api/auth/login").with(r -> { r.setRemoteAddr(ip); return r; })
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"username\":\"test-user\",\"password\":\"test-password\"}"));
+                .content("{\"password\":\"test-password\"}"));
     }
 
     private ResultActions passkeyLogin(String step1Body, String credential, String ip) throws Exception {

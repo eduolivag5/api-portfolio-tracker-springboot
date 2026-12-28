@@ -38,7 +38,7 @@ class PasskeyRecoveryTests {
         passkeys.save(lost);
 
         mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"username\":\"test-user\",\"password\":\"test-password\"}"))
+                        .content("{\"password\":\"test-password\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("AUTHENTICATED"))
                 .andExpect(jsonPath("$.token").exists());

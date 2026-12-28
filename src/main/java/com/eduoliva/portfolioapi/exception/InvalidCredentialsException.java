@@ -1,10 +1,10 @@
 package com.eduoliva.portfolioapi.exception;
 
-/** Usuario o contrasena incorrectos (401). No dice cual de los dos falla. */
+/** Clave incorrecta (401). */
 public class InvalidCredentialsException extends RuntimeException {
 
     public InvalidCredentialsException() {
-        this("Usuario o contrasena incorrectos");
+        this("Clave incorrecta");
     }
 
     public InvalidCredentialsException(String message) {

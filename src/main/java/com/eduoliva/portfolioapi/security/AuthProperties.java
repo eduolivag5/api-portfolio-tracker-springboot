@@ -9,11 +9,10 @@ import org.springframework.validation.annotation.Validated;
 import java.time.Duration;
 
 /**
- * Credenciales del usuario de la API y configuracion de los JWT (prefijo {@code app.auth}).
+ * Clave de acceso a la API y configuracion de los JWT (prefijo {@code app.auth}). La web tiene un unico usuario.
  * Si falta alguna, la aplicacion no arranca: nunca queda la API abierta por error.
  *
- * @param username          usuario (AUTH_USERNAME)
- * @param passwordHash      hash BCrypt de la contrasena (AUTH_PASSWORD_HASH), nunca la contrasena en claro
+ * @param passwordHash      hash BCrypt de la clave (AUTH_PASSWORD_HASH), nunca la clave en claro
  * @param jwtSecret         clave de firma de los tokens en Base64, de al menos 32 bytes (AUTH_JWT_SECRET)
  * @param tokenTtl          validez de cada token
  * @param maxFailedAttempts intentos fallidos de login permitidos por IP antes de bloquearla
@@ -23,7 +22,6 @@ import java.time.Duration;
 @Validated
 @ConfigurationProperties("app.auth")
 public record AuthProperties(
-        @NotBlank(message = "falta AUTH_USERNAME") String username,
         @NotBlank(message = "falta AUTH_PASSWORD_HASH") String passwordHash,
         @NotBlank(message = "falta AUTH_JWT_SECRET") String jwtSecret,
         @NotNull Duration tokenTtl,

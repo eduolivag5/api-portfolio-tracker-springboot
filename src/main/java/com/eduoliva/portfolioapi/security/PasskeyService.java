@@ -133,7 +133,7 @@ public class PasskeyService {
         PasskeyOptions.Creation options = new PasskeyOptions.Creation(
                 challenge,
                 new PasskeyOptions.RelyingParty(properties.rpId(), properties.rpName()),
-                new PasskeyOptions.User(Base64UrlUtil.encodeToString(userHandle(username)), username, username),
+                new PasskeyOptions.User(Base64UrlUtil.encodeToString(userHandle(username)), properties.rpName(), properties.rpName()),
                 ALGORITHMS.stream().map(a -> new PasskeyOptions.PubKeyCredParam(PUBLIC_KEY, a.getValue())).toList(),
                 TIMEOUT_MS,
                 "none",

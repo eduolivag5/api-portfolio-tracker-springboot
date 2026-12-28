@@ -9,14 +9,12 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.time.Duration;
 
 /**
  * Login en dos pasos:
  * <ol>
- *   <li>Usuario y contrasena. Si no hay passkeys registradas, ya devuelve el token de acceso.</li>
+ *   <li>La clave (la web tiene un unico usuario). Si no hay passkeys registradas, ya devuelve el token de acceso.</li>
  *   <li>Si las hay, devuelve un reto que hay que firmar con una de ellas (Face ID...) y el token llega
  *   al verificarlo en {@link #loginWithPasskey}.</li>
  * </ol>
@@ -25,6 +23,9 @@ import java.time.Duration;
 @Slf4j
 @Service
 public class AuthService {
+
+    /** Unico usuario de la web: es el "sub" de los tokens. */
+    public static final String OWNER = "propietario";
 
     private final AuthProperties properties;
     private final PasswordEncoder passwordEncoder;
@@ -47,22 +48,17 @@ public class AuthService {
     public LoginResponse login(LoginRequest request, String clientIp) {
         checkNotLocked(clientIp);
 
-        // Se comprueban siempre las dos cosas, para no revelar por el tiempo de respuesta si el usuario existe
-        boolean usernameOk = MessageDigest.isEqual(
-                request.username().getBytes(StandardCharsets.UTF_8),
-                properties.username().getBytes(StandardCharsets.UTF_8));
-        boolean passwordOk = passwordMatches(request.password());
-        if (!usernameOk || !passwordOk) {
+        if (!passwordMatches(request.password())) {
             limiter.recordFailure(clientIp);
             throw new InvalidCredentialsException();
         }
 
         if (!properties.passkeyRecovery() && passkeyService.hasPasskeys()) {
             // El contador de fallos no se reinicia hasta completar tambien el segundo paso
-            return LoginResponse.passkeyRequired(passkeyService.startLogin(properties.username()));
+            return LoginResponse.passkeyRequired(passkeyService.startLogin(OWNER));
         }
         limiter.recordSuccess(clientIp);
-        return tokenService.issueAccessToken(properties.username());
+        return tokenService.issueAccessToken(OWNER);
     }
 
     public LoginResponse loginWithPasskey(PasskeyLoginRequest request, String clientIp) {
