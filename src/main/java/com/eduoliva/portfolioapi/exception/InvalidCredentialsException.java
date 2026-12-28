@@ -4,6 +4,10 @@ package com.eduoliva.portfolioapi.exception;
 public class InvalidCredentialsException extends RuntimeException {
 
     public InvalidCredentialsException() {
-        super("Usuario o contrasena incorrectos");
+        this("Usuario o contrasena incorrectos");
+    }
+
+    public InvalidCredentialsException(String message) {
+        super(message);
     }
 }

@@ -1,6 +1,6 @@
 package com.eduoliva.portfolioapi;
 
-import com.eduoliva.portfolioapi.security.SecurityConfig;
+import com.eduoliva.portfolioapi.security.TokenService;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -8,11 +8,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
-import org.springframework.security.oauth2.jwt.JwsHeader;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
-import org.springframework.security.oauth2.jwt.JwtEncoder;
-import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -39,7 +35,7 @@ class AuthTests {
     private static final AtomicInteger NEXT_IP = new AtomicInteger(1);
 
     @Autowired MockMvc mvc;
-    @Autowired JwtEncoder jwtEncoder;
+    @Autowired TokenService tokenService;
 
     @Test
     void endpointsRequireAToken() throws Exception {
@@ -51,6 +47,7 @@ class AuthTests {
         String ip = newIp();
         String body = mvc.perform(login("test-user", "test-password", ip))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("AUTHENTICATED")) // sin passkeys registradas basta la contrasena
                 .andExpect(jsonPath("$.tokenType").value("Bearer"))
                 .andExpect(jsonPath("$.expiresAt").exists())
                 .andReturn().getResponse().getContentAsString();
@@ -85,13 +82,16 @@ class AuthTests {
     @Test
     void tamperedExpiredOrForeignTokensAreRejected() throws Exception {
         Instant now = Instant.now();
-        String valid = token(SecurityConfig.TOKEN_ISSUER, now.minusSeconds(60), now.plusSeconds(600));
+        String valid = token(TokenService.ISSUER, now.minusSeconds(60), now.plusSeconds(600));
         String tampered = valid.substring(0, valid.length() - 2) + (valid.endsWith("AA") ? "BB" : "AA");
-        String expired = token(SecurityConfig.TOKEN_ISSUER, now.minusSeconds(7200), now.minusSeconds(3600));
+        String expired = token(TokenService.ISSUER, now.minusSeconds(7200), now.minusSeconds(3600));
         String otherIssuer = token("otro-emisor", now.minusSeconds(60), now.plusSeconds(600));
+        // Los tokens de un paso con passkey (o sin clase) no abren la API aunque esten bien firmados
+        String passkeyStep = token(TokenService.ISSUER, now.minusSeconds(60), now.plusSeconds(600), TokenService.USE_PASSKEY_LOGIN);
+        String withoutUse = token(TokenService.ISSUER, now.minusSeconds(60), now.plusSeconds(600), null);
 
         mvc.perform(get(PROTECTED).header(HttpHeaders.AUTHORIZATION, "Bearer " + valid)).andExpect(status().isOk());
-        for (String bad : new String[]{tampered, expired, otherIssuer, "no-es-un-jwt"}) {
+        for (String bad : new String[]{tampered, expired, otherIssuer, passkeyStep, withoutUse, "no-es-un-jwt"}) {
             mvc.perform(get(PROTECTED).header(HttpHeaders.AUTHORIZATION, "Bearer " + bad))
                     .andExpect(status().isUnauthorized());
         }
@@ -120,10 +120,16 @@ class AuthTests {
     }
 
     private String token(String issuer, Instant issuedAt, Instant expiresAt) {
-        JwtClaimsSet claims = JwtClaimsSet.builder()
-                .issuer(issuer).subject("test-user").issuedAt(issuedAt).expiresAt(expiresAt).build();
-        return jwtEncoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims))
-                .getTokenValue();
+        return token(issuer, issuedAt, expiresAt, TokenService.USE_ACCESS);
+    }
+
+    private String token(String issuer, Instant issuedAt, Instant expiresAt, String use) {
+        JwtClaimsSet.Builder claims = JwtClaimsSet.builder()
+                .issuer(issuer).subject("test-user").issuedAt(issuedAt).expiresAt(expiresAt);
+        if (use != null) {
+            claims.claim(TokenService.CLAIM_USE, use);
+        }
+        return tokenService.encode(claims.build());
     }
 
     private static String newIp() {

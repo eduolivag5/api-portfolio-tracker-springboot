@@ -1,5 +1,6 @@
 package com.eduoliva.portfolioapi.exception;
 
+import com.eduoliva.portfolioapi.security.TokenService;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -34,6 +35,11 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(InvalidCredentialsException.class)
     public ProblemDetail handleInvalidCredentials(InvalidCredentialsException ex) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED, ex.getMessage());
+    }
+
+    @ExceptionHandler(TokenService.InvalidFlowTokenException.class)
+    public ProblemDetail handleInvalidFlowToken(TokenService.InvalidFlowTokenException ex) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());
     }
 
     @ExceptionHandler(TooManyLoginAttemptsException.class)

@@ -52,6 +52,12 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-oauth2-resource-server</artifactId>
         </dependency>
+        <!-- Segundo factor con passkeys (WebAuthn): Face ID, Touch ID, Windows Hello... -->
+        <dependency>
+            <groupId>com.webauthn4j</groupId>
+            <artifactId>webauthn4j-core</artifactId>
+            <version>0.32.1.RELEASE</version>
+        </dependency>
 
         <!-- Documentacion OpenAPI + Swagger UI (/swagger-ui.html) -->
         <dependency>
@@ -94,6 +100,13 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-webmvc-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- Emulador de passkeys para probar el segundo factor sin un dispositivo real -->
+        <dependency>
+            <groupId>com.webauthn4j</groupId>
+            <artifactId>webauthn4j-test</artifactId>
+            <version>0.32.1.RELEASE</version>
             <scope>test</scope>
         </dependency>
     </dependencies>

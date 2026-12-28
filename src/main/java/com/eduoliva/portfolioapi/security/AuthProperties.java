@@ -18,6 +18,7 @@ import java.time.Duration;
  * @param tokenTtl          validez de cada token
  * @param maxFailedAttempts intentos fallidos de login permitidos por IP antes de bloquearla
  * @param lockout           tiempo que dura el bloqueo, y ventana en la que se cuentan los fallos
+ * @param passkeyRecovery   rescate: el login no pide passkey aunque haya alguna registrada (AUTH_PASSKEY_RECOVERY)
  */
 @Validated
 @ConfigurationProperties("app.auth")
@@ -27,7 +28,8 @@ public record AuthProperties(
         @NotBlank(message = "falta AUTH_JWT_SECRET") String jwtSecret,
         @NotNull Duration tokenTtl,
         @Min(1) int maxFailedAttempts,
-        @NotNull Duration lockout) {
+        @NotNull Duration lockout,
+        boolean passkeyRecovery) {
 
     public AuthProperties {
         passwordHash = unquote(passwordHash);
