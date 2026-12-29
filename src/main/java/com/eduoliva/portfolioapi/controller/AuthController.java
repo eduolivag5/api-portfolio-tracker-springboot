@@ -8,8 +8,10 @@ import com.eduoliva.portfolioapi.dto.PasskeyLoginRequest;
 import com.eduoliva.portfolioapi.dto.PasskeyOptions;
 import com.eduoliva.portfolioapi.dto.PasskeyRegistrationRequest;
 import com.eduoliva.portfolioapi.dto.PasskeyResponse;
+import com.eduoliva.portfolioapi.dto.StepUpResponse;
 import com.eduoliva.portfolioapi.security.AuthService;
 import com.eduoliva.portfolioapi.security.PasskeyService;
+import com.eduoliva.portfolioapi.security.StepUpService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirements;
@@ -25,6 +27,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
@@ -37,8 +40,12 @@ import java.util.List;
 @Tag(name = OpenApiConfig.TAG_AUTH)
 public class AuthController {
 
+    /** Cabecera con el token de StepUpResponse para las acciones sensibles (anadir o eliminar passkeys). */
+    public static final String STEP_UP_HEADER = "X-Step-Up";
+
     private final AuthService authService;
     private final PasskeyService passkeyService;
+    private final StepUpService stepUpService;
 
     @Operation(summary = "Iniciar sesion",
             description = "Con usuario y contrasena correctos: si no hay passkeys registradas devuelve el token (`AUTHENTICATED`); "
@@ -72,10 +79,31 @@ public class AuthController {
         return passkeyService.list();
     }
 
+    @Operation(summary = "Confirmar una accion sensible: reto",
+            description = "Anadir o eliminar passkeys exige confirmar en ese momento con una passkey registrada. "
+                    + "Devuelve el reto a firmar (`PASSKEY_REQUIRED`) o, si aun no hay passkeys, el token directamente (`GRANTED`).")
+    @PostMapping("/step-up/options")
+    public StepUpResponse stepUpOptions(@AuthenticationPrincipal Jwt jwt) {
+        return stepUpService.start(jwt.getSubject());
+    }
+
+    @Operation(summary = "Confirmar una accion sensible: firma",
+            description = "Recibe el reto firmado con la passkey y devuelve un token de un solo uso para la cabecera X-Step-Up.")
+    @ApiErrors.BadRequest
+    @ApiResponse(responseCode = "403", description = "Passkey no valida, o reto caducado o ya usado")
+    @PostMapping("/step-up")
+    public StepUpResponse stepUp(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody PasskeyLoginRequest request) {
+        return stepUpService.finish(jwt.getSubject(), request);
+    }
+
     @Operation(summary = "Opciones para registrar una passkey",
-            description = "Primer paso del alta: el frontend crea la passkey con `navigator.credentials.create` y estas opciones.")
+            description = "Primer paso del alta: el frontend crea la passkey con `navigator.credentials.create` y estas opciones. "
+                    + "Si ya hay passkeys, exige la cabecera X-Step-Up (ver POST /api/auth/step-up).")
+    @ApiResponse(responseCode = "403", description = "Falta confirmar con una passkey, o la confirmacion caduco o ya se uso")
     @PostMapping("/passkeys/registration-options")
-    public PasskeyOptions.RegistrationChallenge passkeyRegistrationOptions(@AuthenticationPrincipal Jwt jwt) {
+    public PasskeyOptions.RegistrationChallenge passkeyRegistrationOptions(
+            @AuthenticationPrincipal Jwt jwt, @RequestHeader(name = STEP_UP_HEADER, required = false) String stepUpToken) {
+        stepUpService.require(jwt.getSubject(), stepUpToken);
         return passkeyService.startRegistration(jwt.getSubject());
     }
 
@@ -87,11 +115,15 @@ public class AuthController {
         return passkeyService.register(jwt.getSubject(), request);
     }
 
-    @Operation(summary = "Eliminar una passkey", description = "Si se eliminan todas, el login vuelve a pedir solo la contrasena.")
+    @Operation(summary = "Eliminar una passkey",
+            description = "Exige la cabecera X-Step-Up (ver POST /api/auth/step-up). Si se eliminan todas, el login vuelve a pedir solo la contrasena.")
     @ApiErrors.NotFound
+    @ApiResponse(responseCode = "403", description = "Falta confirmar con una passkey, o la confirmacion caduco o ya se uso")
     @DeleteMapping("/passkeys/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void deletePasskey(@PathVariable Long id) {
+    public void deletePasskey(@AuthenticationPrincipal Jwt jwt, @PathVariable Long id,
+                              @RequestHeader(name = STEP_UP_HEADER, required = false) String stepUpToken) {
+        stepUpService.require(jwt.getSubject(), stepUpToken);
         passkeyService.delete(id);
     }
 }

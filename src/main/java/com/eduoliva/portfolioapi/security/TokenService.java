@@ -34,8 +34,10 @@ import java.util.regex.Pattern;
  * <ul>
  *   <li>{@code access}: abre la API (cabecera Authorization). Es el unico que acepta el resto de endpoints.</li>
  *   <li>De un solo uso y pocos minutos, para un paso intermedio con passkey: {@code passkey_login} (segundo
- *   factor del login) y {@code passkey_registration} (alta de una passkey). Llevan el reto (challenge) firmado,
- *   asi la API no tiene que guardarlo entre una peticion y la siguiente.</li>
+ *   factor del login), {@code passkey_registration} (alta de una passkey) y {@code passkey_step_up} (confirmar
+ *   una accion sensible). Llevan el reto (challenge) firmado, asi la API no tiene que guardarlo entre una
+ *   peticion y la siguiente.</li>
+ *   <li>{@code step_up}: de un solo uso, prueba de que el usuario acaba de confirmar con su passkey.</li>
  * </ul>
  */
 @Component
@@ -48,6 +50,10 @@ public class TokenService {
     public static final String USE_ACCESS = "access";
     public static final String USE_PASSKEY_LOGIN = "passkey_login";
     public static final String USE_PASSKEY_REGISTRATION = "passkey_registration";
+    /** Reto para confirmar con una passkey una accion sensible (reautenticacion o "step-up"). */
+    public static final String USE_PASSKEY_STEP_UP = "passkey_step_up";
+    /** Prueba de esa confirmacion: autoriza una unica accion sensible durante pocos minutos. */
+    public static final String USE_STEP_UP = "step_up";
 
     private static final int MIN_SECRET_BYTES = 32;
     private static final Pattern BCRYPT_HASH = Pattern.compile("^\\$2[aby]?\\$\\d{2}\\$[./A-Za-z0-9]{53}$");
@@ -83,6 +89,11 @@ public class TokenService {
     /** Token de un solo uso que lleva el reto de una operacion con passkey. */
     public String issueFlowToken(String use, String username, String challenge, Duration ttl) {
         return encode(use, username, clock.instant().plus(ttl), Map.of(CLAIM_CHALLENGE, challenge));
+    }
+
+    /** Token de un solo uso que demuestra que el usuario acaba de confirmar con su passkey. */
+    public String issueStepUpToken(String username, Duration ttl) {
+        return encode(USE_STEP_UP, username, clock.instant().plus(ttl), Map.of());
     }
 
     /**

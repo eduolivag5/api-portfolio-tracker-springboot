@@ -37,6 +37,11 @@ public class GlobalExceptionHandler {
         return ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED, ex.getMessage());
     }
 
+    @ExceptionHandler(StepUpRequiredException.class)
+    public ProblemDetail handleStepUpRequired(StepUpRequiredException ex) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, ex.getMessage());
+    }
+
     @ExceptionHandler(TokenService.InvalidFlowTokenException.class)
     public ProblemDetail handleInvalidFlowToken(TokenService.InvalidFlowTokenException ex) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());

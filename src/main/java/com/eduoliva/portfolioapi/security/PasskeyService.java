@@ -89,22 +89,44 @@ public class PasskeyService {
     /** Reto del segundo paso del login, para cualquiera de las passkeys registradas. */
     @Transactional(readOnly = true)
     public PasskeyOptions.LoginChallenge startLogin(String username) {
-        String challenge = newChallenge();
-        List<PasskeyOptions.Descriptor> allowed = repository.findAll().stream().map(PasskeyService::descriptor).toList();
-        PasskeyOptions.Request options = new PasskeyOptions.Request(challenge, properties.rpId(), TIMEOUT_MS, "required", allowed);
-        String flowToken = tokenService.issueFlowToken(TokenService.USE_PASSKEY_LOGIN, username, challenge, FLOW_TTL);
-        return new PasskeyOptions.LoginChallenge(flowToken, options);
+        return startAssertion(TokenService.USE_PASSKEY_LOGIN, username);
     }
 
     /**
-     * Verifica la firma del reto con la passkey.
+     * Verifica la firma del reto del login con la passkey.
      *
      * @return el usuario que inicio el login
      * @throws PasskeyVerificationException si la passkey no es valida o no esta registrada
      */
     @Transactional
     public String finishLogin(PasskeyLoginRequest request) {
-        Jwt flow = tokenService.consumeFlowToken(request.flowToken(), TokenService.USE_PASSKEY_LOGIN);
+        return verifyAssertion(request, TokenService.USE_PASSKEY_LOGIN);
+    }
+
+    /**
+     * Reto que hay que firmar con cualquiera de las passkeys registradas.
+     *
+     * @param use para que sirve (login o confirmar una accion sensible); el reto solo vale para eso
+     */
+    @Transactional(readOnly = true)
+    public PasskeyOptions.LoginChallenge startAssertion(String use, String username) {
+        String challenge = newChallenge();
+        List<PasskeyOptions.Descriptor> allowed = repository.findAll().stream().map(PasskeyService::descriptor).toList();
+        PasskeyOptions.Request options = new PasskeyOptions.Request(challenge, properties.rpId(), TIMEOUT_MS, "required", allowed);
+        String flowToken = tokenService.issueFlowToken(use, username, challenge, FLOW_TTL);
+        return new PasskeyOptions.LoginChallenge(flowToken, options);
+    }
+
+    /**
+     * Verifica la firma de un reto de {@link #startAssertion} y actualiza el contador de la passkey.
+     *
+     * @return el usuario al que se emitio el reto
+     * @throws PasskeyVerificationException si la passkey no es valida o no esta registrada
+     * @throws TokenService.InvalidFlowTokenException si el reto no es de este uso, ha caducado o ya se uso
+     */
+    @Transactional
+    public String verifyAssertion(PasskeyLoginRequest request, String use) {
+        Jwt flow = tokenService.consumeFlowToken(request.flowToken(), use);
         try {
             AuthenticationData data = webAuthnManager.parseAuthenticationResponseJSON(request.credential().toString());
             PasskeyCredential stored = repository.findByCredentialId(Base64UrlUtil.encodeToString(data.getCredentialId()))
@@ -120,7 +142,7 @@ public class PasskeyService {
             stored.setLastUsedAt(Instant.now());
             return flow.getSubject();
         } catch (WebAuthnException | JacksonException | IllegalArgumentException e) {
-            log.warn("Passkey rechazada en el login: {}", e.getMessage());
+            log.warn("Passkey rechazada ({}): {}", use, e.getMessage());
             throw new PasskeyVerificationException(e.getMessage());
         }
     }
@@ -233,7 +255,7 @@ public class PasskeyService {
         return new PasskeyOptions.Descriptor(PUBLIC_KEY, c.getCredentialId(), transports);
     }
 
-    /** La passkey no supero la verificacion en el login. */
+    /** La passkey no supero la verificacion. */
     public static class PasskeyVerificationException extends RuntimeException {
         public PasskeyVerificationException(String reason) {
             super(reason);

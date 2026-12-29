@@ -31,6 +31,7 @@ class PasskeyTests {
 
     /** Origen del frontend en los tests (valores por defecto de app.webauthn: localhost). */
     static final String FRONTEND = "http://localhost:5173";
+    private static final String STEP_UP = "X-Step-Up";
     private static final AtomicInteger NEXT_IP = new AtomicInteger(1);
 
     @Autowired MockMvc mvc;
@@ -123,9 +124,86 @@ class PasskeyTests {
         String created = register(token, iphone, "iPhone");
         Integer id = JsonPath.read(created, "$.id");
 
-        mvc.perform(delete("/api/auth/passkeys/" + id).header(HttpHeaders.AUTHORIZATION, bearer(token)))
+        mvc.perform(delete("/api/auth/passkeys/" + id).header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .header(STEP_UP, stepUp(token, iphone)))
                 .andExpect(status().isNoContent());
         login(ip).andExpect(jsonPath("$.status").value("AUTHENTICATED"));
+    }
+
+    // ---------- Confirmar acciones sensibles con la passkey (step-up) ----------
+
+    @Test
+    void addingAnotherPasskeyRequiresConfirmingWithAnExistingOne() throws Exception {
+        String ip = newIp();
+        EmulatedPasskeyDevice iphone = new EmulatedPasskeyDevice(FRONTEND);
+        String token = passwordLogin(ip);
+        register(token, iphone, "iPhone"); // la primera solo necesita la sesion
+
+        // Con la sesion sola (p. ej. un token robado) ya no se puede anadir otra
+        mvc.perform(post("/api/auth/passkeys/registration-options").header(HttpHeaders.AUTHORIZATION, bearer(token)))
+                .andExpect(status().isForbidden());
+
+        // Confirmando con la del iPhone, si
+        EmulatedPasskeyDevice mac = new EmulatedPasskeyDevice(FRONTEND);
+        register(token, mac, "Mac", stepUp(token, iphone));
+        assertThat(passkeys.count()).isEqualTo(2);
+    }
+
+    @Test
+    void deletingAPasskeyRequiresConfirmingWithOne() throws Exception {
+        EmulatedPasskeyDevice iphone = new EmulatedPasskeyDevice(FRONTEND);
+        String token = passwordLogin(newIp());
+        Integer id = JsonPath.read(register(token, iphone, "iPhone"), "$.id");
+
+        mvc.perform(delete("/api/auth/passkeys/" + id).header(HttpHeaders.AUTHORIZATION, bearer(token)))
+                .andExpect(status().isForbidden());
+        mvc.perform(delete("/api/auth/passkeys/" + id).header(HttpHeaders.AUTHORIZATION, bearer(token)).header(STEP_UP, "inventado"))
+                .andExpect(status().isForbidden());
+        assertThat(passkeys.count()).isEqualTo(1);
+    }
+
+    @Test
+    void aConfirmationIsValidForASingleAction() throws Exception {
+        EmulatedPasskeyDevice iphone = new EmulatedPasskeyDevice(FRONTEND);
+        String token = passwordLogin(newIp());
+        register(token, iphone, "iPhone");
+
+        String confirmation = stepUp(token, iphone);
+        mvc.perform(post("/api/auth/passkeys/registration-options").header(HttpHeaders.AUTHORIZATION, bearer(token)).header(STEP_UP, confirmation))
+                .andExpect(status().isOk());
+        mvc.perform(post("/api/auth/passkeys/registration-options").header(HttpHeaders.AUTHORIZATION, bearer(token)).header(STEP_UP, confirmation))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void aForgedConfirmationIsRejected() throws Exception {
+        EmulatedPasskeyDevice iphone = new EmulatedPasskeyDevice(FRONTEND);
+        String token = passwordLogin(newIp());
+        register(token, iphone, "iPhone");
+
+        String start = mvc.perform(post("/api/auth/step-up/options").header(HttpHeaders.AUTHORIZATION, bearer(token)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PASSKEY_REQUIRED"))
+                .andExpect(jsonPath("$.stepUpToken").doesNotExist())
+                .andReturn().getResponse().getContentAsString();
+        String forged = "{\"flowToken\":\"%s\",\"credential\":{\"id\":\"AAAA\",\"rawId\":\"AAAA\",\"type\":\"public-key\",\"response\":{}}}"
+                .formatted(JsonPath.<String>read(start, "$.passkey.flowToken"));
+        mvc.perform(post("/api/auth/step-up").header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON).content(forged))
+                .andExpect(status().isForbidden());
+
+        // El reto del login no sirve para confirmar (ni al reves): cada uno va marcado con su uso
+        String loginStep = login(newIp()).andReturn().getResponse().getContentAsString();
+        String signed = "{\"flowToken\":\"%s\",\"credential\":%s}"
+                .formatted(JsonPath.<String>read(loginStep, "$.passkey.flowToken"), iphone.authenticate(json(loginStep, "$.passkey.options")));
+        mvc.perform(post("/api/auth/step-up").header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON).content(signed))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void stepUpNeedsAnAccessToken() throws Exception {
+        mvc.perform(post("/api/auth/step-up/options")).andExpect(status().isUnauthorized());
     }
 
     // ---------- Ayudas ----------
@@ -137,9 +215,16 @@ class PasskeyTests {
         return JsonPath.read(body, "$.token");
     }
 
-    /** Registra una passkey del dispositivo con el token dado; devuelve la passkey creada. */
+    /** Registra la primera passkey (sin confirmacion previa); devuelve la passkey creada. */
     private String register(String token, EmulatedPasskeyDevice device, String name) throws Exception {
-        String optionsBody = mvc.perform(post("/api/auth/passkeys/registration-options").header(HttpHeaders.AUTHORIZATION, bearer(token)))
+        return register(token, device, name, null);
+    }
+
+    /** Registra una passkey del dispositivo con el token dado y, si hace falta, la confirmacion; devuelve la passkey creada. */
+    private String register(String token, EmulatedPasskeyDevice device, String name, String stepUpToken) throws Exception {
+        var optionsRequest = post("/api/auth/passkeys/registration-options").header(HttpHeaders.AUTHORIZATION, bearer(token));
+        if (stepUpToken != null) optionsRequest.header(STEP_UP, stepUpToken);
+        String optionsBody = mvc.perform(optionsRequest)
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         String credential = device.register(json(optionsBody, "$.options"));
         String request = "{\"flowToken\":\"%s\",\"name\":\"%s\",\"credential\":%s}"
@@ -148,6 +233,20 @@ class PasskeyTests {
                         .contentType(MediaType.APPLICATION_JSON).content(request))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
+    }
+
+    /** Confirma con la passkey del dispositivo y devuelve el token para la cabecera X-Step-Up. */
+    private String stepUp(String token, EmulatedPasskeyDevice device) throws Exception {
+        String start = mvc.perform(post("/api/auth/step-up/options").header(HttpHeaders.AUTHORIZATION, bearer(token)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String request = "{\"flowToken\":\"%s\",\"credential\":%s}"
+                .formatted(JsonPath.<String>read(start, "$.passkey.flowToken"), device.authenticate(json(start, "$.passkey.options")));
+        String done = mvc.perform(post("/api/auth/step-up").header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON).content(request))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("GRANTED"))
+                .andReturn().getResponse().getContentAsString();
+        return JsonPath.read(done, "$.stepUpToken");
     }
 
     private ResultActions login(String ip) throws Exception {

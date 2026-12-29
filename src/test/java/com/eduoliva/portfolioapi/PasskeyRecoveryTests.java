@@ -43,4 +43,24 @@ class PasskeyRecoveryTests {
                 .andExpect(jsonPath("$.status").value("AUTHENTICATED"))
                 .andExpect(jsonPath("$.token").exists());
     }
+
+    @Test
+    void recoveryModeAllowsRegisteringANewPasskeyWithoutTheLostOne() throws Exception {
+        PasskeyCredential lost = new PasskeyCredential();
+        lost.setCredentialId("passkey-perdida-2");
+        lost.setName("iPhone perdido");
+        lost.setAttestedCredentialData(new byte[]{1});
+        passkeys.save(lost);
+
+        String body = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"password\":\"test-password\"}"))
+                .andReturn().getResponse().getContentAsString();
+        String token = com.jayway.jsonpath.JsonPath.read(body, "$.token");
+
+        mvc.perform(post("/api/auth/step-up/options").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("GRANTED"));
+        mvc.perform(post("/api/auth/passkeys/registration-options").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
+    }
 }
