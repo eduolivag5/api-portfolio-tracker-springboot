@@ -60,7 +60,8 @@ public record AccountRequest(
         @Schema(description = "Notas libres", example = "Cuenta principal")
         @Size(max = 500) String notes,
 
-        @Schema(description = "Parte de la cuenta que es tuya, en %. Solo esa parte cuenta en el patrimonio y los totales. Por defecto 100", example = "50")
-        @DecimalMin(value = "0", inclusive = false) @DecimalMax("100") BigDecimal ownershipPercent
+        @Schema(description = "Parte de la cuenta que es tuya, en %. Solo esa parte cuenta en el patrimonio y los totales. Por defecto 100. "
+                + "0 = cuenta de otra persona: no suma nada, pero sirve como origen o destino de traspasos (p. ej. su aportacion a una cuenta conjunta)", example = "50")
+        @DecimalMin("0") @DecimalMax("100") BigDecimal ownershipPercent
 ) {
 }

@@ -32,6 +32,7 @@ import com.webauthn4j.util.Base64UrlUtil;
 import com.webauthn4j.util.exception.WebAuthnException;
 import lombok.extern.slf4j.Slf4j;
 import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -44,6 +45,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -110,10 +112,16 @@ public class PasskeyService {
      */
     @Transactional(readOnly = true)
     public PasskeyOptions.LoginChallenge startAssertion(String use, String username) {
+        return startAssertion(use, username, Map.of());
+    }
+
+    /** Igual, guardando ademas {@code extraClaims} en el token del reto (p. ej. el dispositivo de confianza). */
+    @Transactional(readOnly = true)
+    public PasskeyOptions.LoginChallenge startAssertion(String use, String username, Map<String, Object> extraClaims) {
         String challenge = newChallenge();
         List<PasskeyOptions.Descriptor> allowed = repository.findAll().stream().map(PasskeyService::descriptor).toList();
         PasskeyOptions.Request options = new PasskeyOptions.Request(challenge, properties.rpId(), TIMEOUT_MS, "required", allowed);
-        String flowToken = tokenService.issueFlowToken(use, username, challenge, FLOW_TTL);
+        String flowToken = tokenService.issueFlowToken(use, username, challenge, FLOW_TTL, extraClaims);
         return new PasskeyOptions.LoginChallenge(flowToken, options);
     }
 
@@ -127,8 +135,20 @@ public class PasskeyService {
     @Transactional
     public String verifyAssertion(PasskeyLoginRequest request, String use) {
         Jwt flow = tokenService.consumeFlowToken(request.flowToken(), use);
+        return verifyAssertion(flow, request.credential());
+    }
+
+    /**
+     * Verifica la firma con passkey del reto de un token ya consumido.
+     *
+     * @return el usuario al que se emitio el reto
+     * @throws PasskeyVerificationException si la passkey no es valida o no esta registrada
+     */
+    @Transactional
+    public String verifyAssertion(Jwt flow, JsonNode credential) {
+        String use = flow.getClaimAsString(TokenService.CLAIM_USE);
         try {
-            AuthenticationData data = webAuthnManager.parseAuthenticationResponseJSON(request.credential().toString());
+            AuthenticationData data = webAuthnManager.parseAuthenticationResponseJSON(credential.toString());
             PasskeyCredential stored = repository.findByCredentialId(Base64UrlUtil.encodeToString(data.getCredentialId()))
                     .orElseThrow(() -> new PasskeyVerificationException("Passkey no registrada"));
 

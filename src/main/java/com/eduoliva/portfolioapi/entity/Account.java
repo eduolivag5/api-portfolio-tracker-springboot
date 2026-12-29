@@ -75,7 +75,7 @@ public class Account extends BaseEntity {
 
     /**
      * Parte de la cuenta que es tuya, en % (ej. 50 en una cuenta compartida a medias). Solo esa parte cuenta en el
-     * patrimonio y en los totales. Null = 100%.
+     * patrimonio y en los totales. Null = 100%. 0 = cuenta de otra persona (solo para registrar sus traspasos).
      */
     @Column(name = "ownership_percent", precision = 5, scale = 2)
     private BigDecimal ownershipPercent;

@@ -37,6 +37,13 @@ public class GlobalExceptionHandler {
         return ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED, ex.getMessage());
     }
 
+    @ExceptionHandler(UntrustedDeviceLoginException.class)
+    public ProblemDetail handleUntrustedDevice(UntrustedDeviceLoginException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED, ex.getMessage());
+        problem.setProperty("code", UntrustedDeviceLoginException.CODE);
+        return problem;
+    }
+
     @ExceptionHandler(StepUpRequiredException.class)
     public ProblemDetail handleStepUpRequired(StepUpRequiredException ex) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, ex.getMessage());

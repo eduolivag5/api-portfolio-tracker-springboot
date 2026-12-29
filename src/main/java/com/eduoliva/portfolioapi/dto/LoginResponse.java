@@ -15,15 +15,20 @@ public record LoginResponse(
         @Schema(description = "JWT para la cabecera Authorization: Bearer <token>") String token,
         @Schema(example = "Bearer") String tokenType,
         @Schema(description = "Momento en que caduca el token (UTC)") Instant expiresAt,
-        @Schema(description = "Segundo paso pendiente: reto que hay que firmar con una passkey") PasskeyOptions.LoginChallenge passkey) {
+        @Schema(description = "Segundo paso pendiente: reto que hay que firmar con una passkey") PasskeyOptions.LoginChallenge passkey,
+        @Schema(description = "Solo si se pidio recordar el dispositivo") TrustedDeviceGrant trustedDevice) {
 
     public enum Status { AUTHENTICATED, PASSKEY_REQUIRED }
 
     public static LoginResponse authenticated(String token, Instant expiresAt) {
-        return new LoginResponse(Status.AUTHENTICATED, token, "Bearer", expiresAt, null);
+        return new LoginResponse(Status.AUTHENTICATED, token, "Bearer", expiresAt, null, null);
     }
 
     public static LoginResponse passkeyRequired(PasskeyOptions.LoginChallenge challenge) {
-        return new LoginResponse(Status.PASSKEY_REQUIRED, null, null, null, challenge);
+        return new LoginResponse(Status.PASSKEY_REQUIRED, null, null, null, challenge, null);
+    }
+
+    public LoginResponse withTrustedDevice(TrustedDeviceGrant grant) {
+        return new LoginResponse(status, token, tokenType, expiresAt, passkey, grant);
     }
 }

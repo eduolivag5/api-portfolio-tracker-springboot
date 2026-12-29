@@ -18,6 +18,8 @@ import java.time.Duration;
  * @param maxFailedAttempts intentos fallidos de login permitidos por IP antes de bloquearla
  * @param lockout           tiempo que dura el bloqueo, y ventana en la que se cuentan los fallos
  * @param passkeyRecovery   rescate: el login no pide passkey aunque haya alguna registrada (AUTH_PASSKEY_RECOVERY)
+ * @param trustedDevices    permite recordar navegadores para entrar en ellos solo con la passkey (AUTH_TRUSTED_DEVICES)
+ * @param trustedDeviceTtl  cuanto dura la confianza en un navegador desde que se recuerda (AUTH_TRUSTED_DEVICE_TTL)
  */
 @Validated
 @ConfigurationProperties("app.auth")
@@ -27,7 +29,9 @@ public record AuthProperties(
         @NotNull Duration tokenTtl,
         @Min(1) int maxFailedAttempts,
         @NotNull Duration lockout,
-        boolean passkeyRecovery) {
+        boolean passkeyRecovery,
+        boolean trustedDevices,
+        @NotNull Duration trustedDeviceTtl) {
 
     public AuthProperties {
         passwordHash = unquote(passwordHash);

@@ -37,6 +37,8 @@ import java.util.regex.Pattern;
  *   factor del login), {@code passkey_registration} (alta de una passkey) y {@code passkey_step_up} (confirmar
  *   una accion sensible). Llevan el reto (challenge) firmado, asi la API no tiene que guardarlo entre una
  *   peticion y la siguiente.</li>
+ *   <li>{@code device_login}: como {@code passkey_login}, pero para entrar desde un dispositivo de confianza; lleva
+ *   tambien el dispositivo ({@code device}), que tiene que firmar el mismo reto.</li>
  *   <li>{@code step_up}: de un solo uso, prueba de que el usuario acaba de confirmar con su passkey.</li>
  * </ul>
  */
@@ -50,6 +52,10 @@ public class TokenService {
     public static final String USE_ACCESS = "access";
     public static final String USE_PASSKEY_LOGIN = "passkey_login";
     public static final String USE_PASSKEY_REGISTRATION = "passkey_registration";
+    /** Reto para entrar desde un dispositivo de confianza: firma del dispositivo y passkey, sin clave. */
+    public static final String USE_DEVICE_LOGIN = "device_login";
+    /** Dispositivo de confianza (deviceId) al que se emitio un reto {@link #USE_DEVICE_LOGIN}. */
+    public static final String CLAIM_DEVICE = "device";
     /** Reto para confirmar con una passkey una accion sensible (reautenticacion o "step-up"). */
     public static final String USE_PASSKEY_STEP_UP = "passkey_step_up";
     /** Prueba de esa confirmacion: autoriza una unica accion sensible durante pocos minutos. */
@@ -88,7 +94,14 @@ public class TokenService {
 
     /** Token de un solo uso que lleva el reto de una operacion con passkey. */
     public String issueFlowToken(String use, String username, String challenge, Duration ttl) {
-        return encode(use, username, clock.instant().plus(ttl), Map.of(CLAIM_CHALLENGE, challenge));
+        return issueFlowToken(use, username, challenge, ttl, Map.of());
+    }
+
+    /** Igual, con claims adicionales (p. ej. el dispositivo de confianza). */
+    public String issueFlowToken(String use, String username, String challenge, Duration ttl, Map<String, Object> extraClaims) {
+        Map<String, Object> claims = new java.util.HashMap<>(extraClaims);
+        claims.put(CLAIM_CHALLENGE, challenge);
+        return encode(use, username, clock.instant().plus(ttl), claims);
     }
 
     /** Token de un solo uso que demuestra que el usuario acaba de confirmar con su passkey. */

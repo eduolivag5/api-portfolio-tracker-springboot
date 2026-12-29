@@ -4,11 +4,13 @@ import com.eduoliva.portfolioapi.dto.AccountRequest;
 import com.eduoliva.portfolioapi.dto.BalanceUpdateRequest;
 import com.eduoliva.portfolioapi.dto.NetWorthEvolutionResponse;
 import com.eduoliva.portfolioapi.dto.TransactionRequest;
+import com.eduoliva.portfolioapi.dto.TransferRequest;
 import com.eduoliva.portfolioapi.entity.enums.AccountType;
 import com.eduoliva.portfolioapi.entity.enums.TransactionType;
 import com.eduoliva.portfolioapi.service.AccountService;
 import com.eduoliva.portfolioapi.service.NetWorthService;
 import com.eduoliva.portfolioapi.service.TransactionService;
+import com.eduoliva.portfolioapi.service.TransferService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -33,6 +35,7 @@ class NetWorthEvolutionTests {
     @Autowired AccountService accounts;
     @Autowired TransactionService transactions;
     @Autowired NetWorthService netWorth;
+    @Autowired TransferService transfers;
 
     @Test
     void withoutDataThereIsNoHistoryNorForecast() {
@@ -116,6 +119,22 @@ class NetWorthEvolutionTests {
         // El historico tambien cuenta solo tu parte: hace un mes la conjunta tenia 2000, de los que 800 eran tuyos
         NetWorthEvolutionResponse evolution = netWorth.evolution(12, 0);
         assertThat(evolution.history().getFirst().accounts()).isEqualByComparingTo("800");
+    }
+
+    @Test
+    void anotherPersonsAccountCountsNothingButFundsTheSharedOne() {
+        var joint = accounts.create(new AccountRequest("Conjunta", AccountType.SHARED, null, null, new BigDecimal("1000"),
+                null, null, null, null, null, null, null, null, new BigDecimal("50")));
+        var andrea = accounts.create(new AccountRequest("Cuenta de Andrea", AccountType.CHECKING, null, null, new BigDecimal("0"),
+                null, null, null, null, null, null, null, null, BigDecimal.ZERO));
+        assertThat(andrea.ownershipPercent()).isEqualByComparingTo("0");
+        assertThat(netWorth.current().accounts()).isEqualByComparingTo("500");
+
+        // Su aportacion a la conjunta: la mitad pasa a ser tuya, y su cuenta (en negativo) no resta nada
+        transfers.create(new TransferRequest(andrea.id(), joint.id(), new BigDecimal("400"), null, null, LocalDate.now(), "Aportación", null));
+        assertThat(accounts.findById(andrea.id()).ownedBalance()).isEqualByComparingTo("0");
+        assertThat(netWorth.current().accounts()).isEqualByComparingTo("700");
+        assertThat(accounts.totalBalance()).isEqualByComparingTo("700");
     }
 
     @Test

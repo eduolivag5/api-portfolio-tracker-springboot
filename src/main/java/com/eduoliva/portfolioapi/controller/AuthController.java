@@ -2,6 +2,8 @@ package com.eduoliva.portfolioapi.controller;
 
 import com.eduoliva.portfolioapi.config.ApiErrors;
 import com.eduoliva.portfolioapi.config.OpenApiConfig;
+import com.eduoliva.portfolioapi.dto.DeviceLoginOptionsRequest;
+import com.eduoliva.portfolioapi.dto.DeviceLoginRequest;
 import com.eduoliva.portfolioapi.dto.LoginRequest;
 import com.eduoliva.portfolioapi.dto.LoginResponse;
 import com.eduoliva.portfolioapi.dto.PasskeyLoginRequest;
@@ -9,9 +11,11 @@ import com.eduoliva.portfolioapi.dto.PasskeyOptions;
 import com.eduoliva.portfolioapi.dto.PasskeyRegistrationRequest;
 import com.eduoliva.portfolioapi.dto.PasskeyResponse;
 import com.eduoliva.portfolioapi.dto.StepUpResponse;
+import com.eduoliva.portfolioapi.dto.TrustedDeviceResponse;
 import com.eduoliva.portfolioapi.security.AuthService;
 import com.eduoliva.portfolioapi.security.PasskeyService;
 import com.eduoliva.portfolioapi.security.StepUpService;
+import com.eduoliva.portfolioapi.security.TrustedDeviceService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirements;
@@ -46,6 +50,7 @@ public class AuthController {
     private final AuthService authService;
     private final PasskeyService passkeyService;
     private final StepUpService stepUpService;
+    private final TrustedDeviceService trustedDeviceService;
 
     @Operation(summary = "Iniciar sesion",
             description = "Con usuario y contrasena correctos: si no hay passkeys registradas devuelve el token (`AUTHENTICATED`); "
@@ -71,6 +76,46 @@ public class AuthController {
     @PostMapping("/login/passkey")
     public LoginResponse loginWithPasskey(@Valid @RequestBody PasskeyLoginRequest request, HttpServletRequest httpRequest) {
         return authService.loginWithPasskey(request, httpRequest.getRemoteAddr());
+    }
+
+    @Operation(summary = "Entrar desde un dispositivo de confianza: reto",
+            description = "Sin clave: para un navegador recordado en un login anterior (campo `device` de POST /api/auth/login/passkey). "
+                    + "Devuelve `PASSKEY_REQUIRED` con un reto que hay que firmar con la clave del dispositivo y con una passkey. "
+                    + "Si el dispositivo ya no es de confianza responde 401 con `code` UNTRUSTED_DEVICE.")
+    @SecurityRequirements
+    @ApiResponse(responseCode = "200", description = "OK")
+    @ApiErrors.BadRequest
+    @ApiResponse(responseCode = "401", description = "Dispositivo no recordado, caducado o funcion desactivada (code UNTRUSTED_DEVICE)")
+    @ApiResponse(responseCode = "429", description = "Demasiados intentos fallidos")
+    @PostMapping("/login/device/options")
+    public LoginResponse deviceLoginOptions(@Valid @RequestBody DeviceLoginOptionsRequest request, HttpServletRequest httpRequest) {
+        return authService.startDeviceLogin(request.deviceId(), httpRequest.getRemoteAddr());
+    }
+
+    @Operation(summary = "Entrar desde un dispositivo de confianza: firmas",
+            description = "Recibe la firma del dispositivo y la de la passkey sobre el mismo reto, y devuelve el token de acceso.")
+    @SecurityRequirements
+    @ApiResponse(responseCode = "200", description = "OK")
+    @ApiErrors.BadRequest
+    @ApiResponse(responseCode = "401", description = "Firma no valida, reto caducado o ya usado, o dispositivo ya no de confianza (code UNTRUSTED_DEVICE)")
+    @ApiResponse(responseCode = "429", description = "Demasiados intentos fallidos")
+    @PostMapping("/login/device")
+    public LoginResponse loginWithDevice(@Valid @RequestBody DeviceLoginRequest request, HttpServletRequest httpRequest) {
+        return authService.loginWithDevice(request, httpRequest.getRemoteAddr());
+    }
+
+    @Operation(summary = "Dispositivos de confianza", description = "Navegadores en los que basta la passkey para entrar, hasta que caducan.")
+    @GetMapping("/devices")
+    public List<TrustedDeviceResponse> listDevices() {
+        return trustedDeviceService.list();
+    }
+
+    @Operation(summary = "Olvidar un dispositivo de confianza", description = "Desde ese navegador se vuelve a pedir la clave.")
+    @ApiErrors.NotFound
+    @DeleteMapping("/devices/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteDevice(@PathVariable Long id) {
+        trustedDeviceService.delete(id);
     }
 
     @Operation(summary = "Passkeys registradas", description = "Si hay alguna, el login la pide como segundo factor.")

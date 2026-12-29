@@ -16,7 +16,7 @@ import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
 
 /**
- * Seguridad de la API: todo /api/** exige un JWT de acceso salvo los dos pasos del login.
+ * Seguridad de la API: todo /api/** exige un JWT de acceso salvo los pasos del login (con clave o desde un dispositivo de confianza).
  * Sin sesiones ni cookies (cada peticion lleva su token), por eso no hace falta proteccion CSRF.
  */
 @Configuration
@@ -34,7 +34,8 @@ public class SecurityConfig {
                 .logout(AbstractHttpConfigurer::disable)
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/login/passkey").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/login/passkey",
+                                "/api/auth/login/device/options", "/api/auth/login/device").permitAll()
                         // Solo existen si API_DOCS_ENABLED=true; si no, responden 404
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                         .requestMatchers("/error").permitAll()
