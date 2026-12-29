@@ -215,7 +215,7 @@ class FinanceProductsTests {
     private Long account(String name, AccountType type, String balance, String rate,
                          LocalDate opening, LocalDate maturity, String payment) {
         return accounts.create(new AccountRequest(name, type, null, null, dec(balance), null, dec(rate), null, null,
-                opening, maturity, dec(payment), null)).id();
+                opening, maturity, dec(payment), null, null)).id();
     }
 
     private Long asset(String symbol, String price) {
@@ -232,7 +232,7 @@ class FinanceProductsTests {
     private RecurringTransactionResponse recurringItem(String description, String amount, Frequency frequency,
                                                        LocalDate start, LocalDate end, boolean subscription) {
         return recurring.create(new RecurringTransactionRequest(TransactionType.EXPENSE, dec(amount), null,
-                description, frequency, start, end, subscription, null, null, null, null));
+                description, frequency, start, end, subscription, null, null, null, null, null));
     }
 
     private static BigDecimal dec(String value) {

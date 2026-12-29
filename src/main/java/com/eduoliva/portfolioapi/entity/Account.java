@@ -12,6 +12,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 
 /**
@@ -71,6 +72,26 @@ public class Account extends BaseEntity {
 
     @Column(length = 500)
     private String notes;
+
+    /**
+     * Parte de la cuenta que es tuya, en % (ej. 50 en una cuenta compartida a medias). Solo esa parte cuenta en el
+     * patrimonio y en los totales. Null = 100%.
+     */
+    @Column(name = "ownership_percent", precision = 5, scale = 2)
+    private BigDecimal ownershipPercent;
+
+    /** Porcentaje de propiedad efectivo: el indicado o 100 si no se ha indicado. */
+    public BigDecimal getEffectiveOwnershipPercent() {
+        return ownershipPercent != null ? ownershipPercent : BigDecimal.valueOf(100);
+    }
+
+    /** La parte de un importe de esta cuenta que corresponde segun el porcentaje de propiedad. */
+    public BigDecimal ownedShare(BigDecimal amount) {
+        if (ownershipPercent == null || ownershipPercent.compareTo(BigDecimal.valueOf(100)) == 0) {
+            return amount;
+        }
+        return amount.multiply(ownershipPercent).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+    }
 
     /** Saldo con signo: negativo si es una deuda. */
     public BigDecimal getSignedBalance() {

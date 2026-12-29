@@ -58,8 +58,26 @@ public class RecurringTransactionService {
     public RecurringTransactionResponse create(RecurringTransactionRequest request) {
         RecurringTransaction recurring = new RecurringTransaction();
         apply(recurring, request);
+        recurringRepository.save(recurring);
+        if (request.fromTransactionId() != null) {
+            linkFirst(recurring, request.fromTransactionId());
+        }
         reschedule(recurring);
-        return RecurringTransactionResponse.from(recurringRepository.save(recurring));
+        return RecurringTransactionResponse.from(recurring);
+    }
+
+    /** Vincula un movimiento ya apuntado como la primera repeticion: no se vuelve a generar en su fecha. */
+    private void linkFirst(RecurringTransaction recurring, Long transactionId) {
+        Transaction transaction = transactionRepository.findById(transactionId)
+                .orElseThrow(() -> new ResourceNotFoundException("Movimiento", transactionId));
+        if (transaction.getRecurringTransaction() != null) {
+            throw new BusinessException("Ese movimiento ya pertenece a otro recurrente");
+        }
+        if (transaction.getType() != recurring.getType()) {
+            throw new BusinessException("El movimiento y el recurrente deben ser del mismo tipo");
+        }
+        transaction.setRecurringTransaction(recurring);
+        recurring.setLastGeneratedDate(transaction.getTransactionDate());
     }
 
     public RecurringTransactionResponse update(Long id, RecurringTransactionRequest request) {

@@ -46,7 +46,7 @@ public class NetWorthService {
         BigDecimal accounts = BigDecimal.ZERO;
         BigDecimal debts = BigDecimal.ZERO;
         for (Account a : accountRepository.findByActiveTrueOrderByNameAsc()) {
-            BigDecimal balance = converter.toBase(a.getCurrentBalance(), a.getCurrency(), today);
+            BigDecimal balance = converter.toBase(a.ownedShare(a.getCurrentBalance()), a.getCurrency(), today);
             if (a.getType().isLiability()) {
                 debts = debts.add(balance);
             } else {
@@ -87,6 +87,7 @@ public class NetWorthService {
      * para los {@code forecastMonths} siguientes.
      * <p>
      * Historico: cada cuenta cuenta con su ultimo saldo registrado hasta esa fecha (como en los resumenes mensuales),
+     * solo en la parte que es tuya segun su porcentaje de propiedad actual,
      * y las inversiones y criptomonedas con las operaciones hasta esa fecha, valoradas al precio actual porque no se
      * guarda un historico de precios. El punto de hoy coincide con {@link #current()}.
      * <p>
@@ -152,7 +153,7 @@ public class NetWorthService {
                 continue;
             }
             hasData = true;
-            BigDecimal balance = converter.toBase(snapshot.get().getBalance(), a.getCurrency(), date);
+            BigDecimal balance = converter.toBase(a.ownedShare(snapshot.get().getBalance()), a.getCurrency(), date);
             if (a.getType().isLiability()) {
                 debts = debts.add(balance);
             } else {

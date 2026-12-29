@@ -22,7 +22,8 @@ public record TransferResponse(
         PaymentMethod method,
         LocalDate transferDate,
         String description,
-        String notes
+        String notes,
+        @Schema(description = "Id del traspaso fijo que lo genero, si lo hay") Long recurringTransferId
 ) {
     public static TransferResponse from(Transfer t) {
         Account from = t.getFromAccount();
@@ -31,6 +32,7 @@ public record TransferResponse(
                 from != null ? from.getId() : null, from != null ? from.getName() : null,
                 to != null ? to.getId() : null, to != null ? to.getName() : null,
                 t.getAmount(), t.getCurrency(), t.getReceivedAmount(), t.getReceivedCurrency(), t.getMethod(),
-                t.getTransferDate(), t.getDescription(), t.getNotes());
+                t.getTransferDate(), t.getDescription(), t.getNotes(),
+                t.getRecurringTransfer() != null ? t.getRecurringTransfer().getId() : null);
     }
 }

@@ -96,9 +96,40 @@ class NetWorthEvolutionTests {
         assertThat(evolution.forecast().getLast().high()).isGreaterThan(evolution.forecast().getLast().netWorth());
     }
 
+    @Test
+    void sharedAccountsCountOnlyTheOwnedPart() {
+        account("Corriente", AccountType.CHECKING, "1000");
+        var shared = accounts.create(new AccountRequest("Conjunta", AccountType.SHARED, null, null, new BigDecimal("3000"),
+                null, null, null, null, null, null, null, null, new BigDecimal("40")));
+        balance(shared.id(), "2000", 1);
+        // Una hipoteca a medias tambien resta solo la mitad
+        accounts.create(new AccountRequest("Hipoteca", AccountType.MORTGAGE, null, null, new BigDecimal("1000"),
+                null, new BigDecimal("2"), null, null, null, null, new BigDecimal("100"), null, new BigDecimal("50")));
+
+        assertThat(shared.ownershipPercent()).isEqualByComparingTo("40");
+        assertThat(shared.ownedBalance()).isEqualByComparingTo("1200");
+        assertThat(netWorth.current().accounts()).isEqualByComparingTo("2200");
+        assertThat(netWorth.current().debts()).isEqualByComparingTo("500");
+        assertThat(netWorth.current().netWorth()).isEqualByComparingTo("1700");
+        assertThat(accounts.totalBalance()).isEqualByComparingTo("1700");
+
+        // El historico tambien cuenta solo tu parte: hace un mes la conjunta tenia 2000, de los que 800 eran tuyos
+        NetWorthEvolutionResponse evolution = netWorth.evolution(12, 0);
+        assertThat(evolution.history().getFirst().accounts()).isEqualByComparingTo("800");
+    }
+
+    @Test
+    void accountsWithoutPercentageAreFullyOwned() {
+        var account = accounts.create(new AccountRequest("Ahorro", AccountType.SAVINGS, null, null, new BigDecimal("500"),
+                null, null, null, null, null, null, null, null, new BigDecimal("100")));
+
+        assertThat(account.ownershipPercent()).isEqualByComparingTo("100");
+        assertThat(account.ownedBalance()).isEqualByComparingTo("500");
+    }
+
     private Long account(String name, AccountType type, String balance) {
         return accounts.create(new AccountRequest(name, type, null, null, new BigDecimal(balance), null, null, null, null,
-                null, null, null, null)).id();
+                null, null, null, null, null)).id();
     }
 
     /** Saldo registrado a fin del mes de hace {@code monthsAgo} meses. */

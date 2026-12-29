@@ -65,4 +65,10 @@ public class Transfer extends BaseEntity {
 
     @Column(length = 500)
     private String notes;
+
+    /** Traspaso fijo que lo genero, si lo hay. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "recurring_transfer_id")
+    @OnDelete(action = OnDeleteAction.SET_NULL)
+    private RecurringTransfer recurringTransfer;
 }

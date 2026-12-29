@@ -88,7 +88,7 @@ class AccountBalanceTests {
 
     private Long account(String name, AccountType type, String balance) {
         return accounts.create(new AccountRequest(name, type, null, null, dec(balance), null, null, null, null,
-                null, null, null, null)).id();
+                null, null, null, null, null)).id();
     }
 
     private Long movement(TransactionType type, String amount, LocalDate date, Long account) {

@@ -84,7 +84,7 @@ public class MonthlySummaryService {
         BigDecimal accountsBalance = accountRepository.findAll().stream()
                 .map(a -> snapshotRepository
                         .findFirstByAccountIdAndSnapshotDateLessThanEqualOrderBySnapshotDateDesc(a.getId(), end)
-                        .map(s -> converter.toBase(a.getType().signed(s.getBalance()), a.getCurrency(), end))
+                        .map(s -> converter.toBase(a.ownedShare(a.getType().signed(s.getBalance())), a.getCurrency(), end))
                         .orElse(BigDecimal.ZERO))
                 .reduce(BigDecimal.ZERO, BigDecimal::add)
                 .setScale(2, RoundingMode.HALF_UP);

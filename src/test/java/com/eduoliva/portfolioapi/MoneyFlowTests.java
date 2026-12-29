@@ -221,7 +221,7 @@ class MoneyFlowTests {
 
     private Long account(String name, AccountType type, String currency, String balance) {
         return accounts.create(new AccountRequest(name, type, null, currency, dec(balance), null, null, null, null,
-                null, null, null, null)).id();
+                null, null, null, null, null)).id();
     }
 
     private static BigDecimal dec(String value) {

@@ -51,6 +51,11 @@ public record RecurringTransactionRequest(
         Long accountId,
 
         @Schema(description = "Notas libres", example = "Plan estandar")
-        @Size(max = 500) String notes
+        @Size(max = 500) String notes,
+
+        @Schema(description = """
+                Solo al crear: id de un movimiento ya apuntado que es la primera repeticion (ej. al marcar "se repite" \
+                al crearlo). Queda vinculado y no se vuelve a generar en su fecha""", example = "42")
+        Long fromTransactionId
 ) {
 }

@@ -46,12 +46,12 @@ public class AccountService {
         return AccountResponse.from(getEntity(id));
     }
 
-    /** Suma de saldos de cuentas activas, en la moneda base. Las deudas restan. */
+    /** Suma de saldos de cuentas activas (solo tu parte de las compartidas), en la moneda base. Las deudas restan. */
     @Transactional(readOnly = true)
     public BigDecimal totalBalance() {
         CurrencyConverter converter = exchangeRateService.converter();
         return accountRepository.findByActiveTrueOrderByNameAsc().stream()
-                .map(a -> converter.toBase(a.getSignedBalance(), a.getCurrency(), LocalDate.now()))
+                .map(a -> converter.toBase(a.ownedShare(a.getSignedBalance()), a.getCurrency(), LocalDate.now()))
                 .reduce(BigDecimal.ZERO, BigDecimal::add)
                 .setScale(2, RoundingMode.HALF_UP);
     }
@@ -202,5 +202,7 @@ public class AccountService {
         account.setMaturityDate(request.maturityDate());
         account.setMonthlyPayment(request.monthlyPayment());
         account.setNotes(request.notes());
+        account.setOwnershipPercent(request.ownershipPercent() == null
+                || request.ownershipPercent().compareTo(BigDecimal.valueOf(100)) == 0 ? null : request.ownershipPercent());
     }
 }

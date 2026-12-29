@@ -4,6 +4,7 @@ import com.eduoliva.portfolioapi.entity.enums.AccountType;
 import com.eduoliva.portfolioapi.entity.enums.Frequency;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
@@ -57,6 +58,9 @@ public record AccountRequest(
         @Positive BigDecimal monthlyPayment,
 
         @Schema(description = "Notas libres", example = "Cuenta principal")
-        @Size(max = 500) String notes
+        @Size(max = 500) String notes,
+
+        @Schema(description = "Parte de la cuenta que es tuya, en %. Solo esa parte cuenta en el patrimonio y los totales. Por defecto 100", example = "50")
+        @DecimalMin(value = "0", inclusive = false) @DecimalMax("100") BigDecimal ownershipPercent
 ) {
 }

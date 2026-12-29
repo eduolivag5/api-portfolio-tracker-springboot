@@ -3,6 +3,7 @@ package com.eduoliva.portfolioapi.service;
 import com.eduoliva.portfolioapi.dto.TransferRequest;
 import com.eduoliva.portfolioapi.dto.TransferResponse;
 import com.eduoliva.portfolioapi.entity.Account;
+import com.eduoliva.portfolioapi.entity.RecurringTransfer;
 import com.eduoliva.portfolioapi.entity.Transfer;
 import com.eduoliva.portfolioapi.entity.enums.PaymentMethod;
 import com.eduoliva.portfolioapi.exception.BusinessException;
@@ -58,6 +59,19 @@ public class TransferService {
         transferRepository.save(transfer);
         balanceService.recalculate(transfer.getFromAccount(), transfer.getToAccount());
         return TransferResponse.from(transfer);
+    }
+
+    /** Traspaso generado por un traspaso fijo. Los saldos los recalcula quien lo llama, una vez para todos. */
+    Transfer createGenerated(RecurringTransfer recurring, LocalDate date) {
+        Transfer transfer = new Transfer();
+        apply(transfer, new TransferRequest(recurring.getFromAccount().getId(), recurring.getToAccount().getId(),
+                recurring.getAmount(), null, PaymentMethod.TRANSFER, date, recurring.getDescription(), null));
+        transfer.setRecurringTransfer(recurring);
+        return transferRepository.save(transfer);
+    }
+
+    Transfer getEntityForUpdate(Long id) {
+        return getEntity(id);
     }
 
     public TransferResponse update(Long id, TransferRequest request) {
