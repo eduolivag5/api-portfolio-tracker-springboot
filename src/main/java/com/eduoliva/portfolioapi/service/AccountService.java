@@ -204,5 +204,23 @@ public class AccountService {
         account.setNotes(request.notes());
         account.setOwnershipPercent(request.ownershipPercent() == null
                 || request.ownershipPercent().compareTo(BigDecimal.valueOf(100)) == 0 ? null : request.ownershipPercent());
+        account.setWalletCardName(walletCardName(account, request.walletCardName()));
+    }
+
+    /** Tarjeta de Cartera sin espacios de mas (null si no hay); dos cuentas no pueden tener la misma. */
+    private String walletCardName(Account account, String requested) {
+        if (requested == null || requested.isBlank()) {
+            return null;
+        }
+        String card = requested.trim().replaceAll("\\s+", " ");
+        String key = WalletCards.normalize(card);
+        accountRepository.findAll().stream()
+                .filter(other -> !other.getId().equals(account.getId()) && other.getWalletCardName() != null)
+                .filter(other -> WalletCards.normalize(other.getWalletCardName()).equals(key))
+                .findFirst()
+                .ifPresent(other -> {
+                    throw new BusinessException("La tarjeta \"" + card + "\" ya está asociada a la cuenta " + other.getName());
+                });
+        return card;
     }
 }

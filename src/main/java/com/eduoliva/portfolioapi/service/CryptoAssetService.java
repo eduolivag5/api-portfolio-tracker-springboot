@@ -23,6 +23,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Service
@@ -102,14 +103,28 @@ public class CryptoAssetService {
      */
     @Transactional(readOnly = true)
     public List<CryptoHoldingResponse> holdingsAt(LocalDate date) {
-        Map<Long, List<CryptoTransaction>> byAsset = transactionRepository.findAll().stream()
-                .filter(t -> !t.getTransactionDate().toLocalDate().isAfter(date))
+        return holdingsTimeline().apply(date);
+    }
+
+    /**
+     * Posiciones a cualquier fecha (como {@link #holdingsAt}) leyendo la base de datos una sola vez: para calcular
+     * muchas fechas seguidas (evolucion del patrimonio). Usar dentro de la misma transaccion.
+     */
+    @Transactional(readOnly = true)
+    public Function<LocalDate, List<CryptoHoldingResponse>> holdingsTimeline() {
+        List<CryptoTransaction> all = transactionRepository.findAll().stream()
                 .sorted(Comparator.comparing(CryptoTransaction::getTransactionDate))
-                .collect(Collectors.groupingBy(t -> t.getAsset().getId()));
-        CurrencyConverter converter = exchangeRateService.converter();
-        return assetRepository.findAllByOrderBySymbolAsc().stream()
-                .map(a -> computeHolding(a, byAsset.getOrDefault(a.getId(), List.of()), converter, null, date))
                 .toList();
+        List<CryptoAsset> assets = assetRepository.findAllByOrderBySymbolAsc();
+        CurrencyConverter converter = exchangeRateService.converter();
+        return date -> {
+            Map<Long, List<CryptoTransaction>> byAsset = all.stream()
+                    .filter(t -> !t.getTransactionDate().toLocalDate().isAfter(date))
+                    .collect(Collectors.groupingBy(t -> t.getAsset().getId()));
+            return assets.stream()
+                    .map(a -> computeHolding(a, byAsset.getOrDefault(a.getId(), List.of()), converter, null, date))
+                    .toList();
+        };
     }
 
     @Transactional(readOnly = true)

@@ -22,6 +22,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Service
@@ -95,13 +96,25 @@ public class InvestmentAssetService {
      */
     @Transactional(readOnly = true)
     public List<InvestmentHoldingResponse> holdingsAt(LocalDate date) {
-        Map<Long, List<InvestmentTransaction>> byAsset = transactionRepository.findAllByOrderByTransactionDateAscIdAsc()
-                .stream()
-                .filter(t -> !t.getTransactionDate().isAfter(date))
-                .collect(Collectors.groupingBy(t -> t.getAsset().getId()));
-        return assetRepository.findAllByOrderBySymbolAsc().stream()
-                .map(a -> computeHolding(a, byAsset.getOrDefault(a.getId(), List.of())))
-                .toList();
+        return holdingsTimeline().apply(date);
+    }
+
+    /**
+     * Posiciones a cualquier fecha (como {@link #holdingsAt}) leyendo la base de datos una sola vez: para calcular
+     * muchas fechas seguidas (evolucion del patrimonio). Usar dentro de la misma transaccion.
+     */
+    @Transactional(readOnly = true)
+    public Function<LocalDate, List<InvestmentHoldingResponse>> holdingsTimeline() {
+        List<InvestmentTransaction> all = transactionRepository.findAllByOrderByTransactionDateAscIdAsc();
+        List<InvestmentAsset> assets = assetRepository.findAllByOrderBySymbolAsc();
+        return date -> {
+            Map<Long, List<InvestmentTransaction>> byAsset = all.stream()
+                    .filter(t -> !t.getTransactionDate().isAfter(date))
+                    .collect(Collectors.groupingBy(t -> t.getAsset().getId()));
+            return assets.stream()
+                    .map(a -> computeHolding(a, byAsset.getOrDefault(a.getId(), List.of())))
+                    .toList();
+        };
     }
 
     @Transactional(readOnly = true)

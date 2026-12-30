@@ -16,6 +16,9 @@ public interface AccountBalanceSnapshotRepository extends JpaRepository<AccountB
 
     Optional<AccountBalanceSnapshot> findByAccountIdAndSnapshotDate(Long accountId, LocalDate date);
 
+    /** Todos los saldos registrados, de todas las cuentas, del mas antiguo al mas reciente (evolucion del patrimonio). */
+    List<AccountBalanceSnapshot> findAllByOrderBySnapshotDateAsc();
+
     /** Ultimo saldo conocido de la cuenta en o antes de una fecha. */
     Optional<AccountBalanceSnapshot> findFirstByAccountIdAndSnapshotDateLessThanEqualOrderBySnapshotDateDesc(
             Long accountId, LocalDate date);

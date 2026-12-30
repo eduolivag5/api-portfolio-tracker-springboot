@@ -5,6 +5,7 @@ import com.eduoliva.portfolioapi.dto.InvestmentHoldingResponse;
 import com.eduoliva.portfolioapi.dto.NetWorthEvolutionResponse;
 import com.eduoliva.portfolioapi.dto.NetWorthResponse;
 import com.eduoliva.portfolioapi.entity.Account;
+import com.eduoliva.portfolioapi.entity.AccountBalanceSnapshot;
 import com.eduoliva.portfolioapi.entity.enums.TransactionType;
 import com.eduoliva.portfolioapi.repository.AccountBalanceSnapshotRepository;
 import com.eduoliva.portfolioapi.repository.AccountRepository;
@@ -18,6 +19,10 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -94,19 +99,25 @@ public class NetWorthService {
      * Prevision: parte del patrimonio de hoy y suma cada mes una variacion constante. Con {@value #MIN_TREND_POINTS}
      * meses o mas de historico, la pendiente de su recta de regresion; si no, el ahorro medio mensual (ingresos menos
      * gastos) de los ultimos {@value #SAVINGS_MONTHS} meses completos con movimientos. El intervalo del 80% crece con
-     * la raiz del horizonte (paseo aleatorio con deriva) a partir de la dispersion observada.
+     * la raiz del horizonte (paseo aleatorio con deriva) a partir de lo que varia un mes cualquiera: la dispersion de
+     * los cambios mensuales (o del ahorro mensual), medida de forma robusta para que un mes atipico (una paga extra,
+     * una compra grande, una cuenta registrada tarde) no ensanche toda la prevision. Ver {@link #monthlySpread}.
      */
     public NetWorthEvolutionResponse evolution(int months, int forecastMonths) {
         LocalDate today = LocalDate.now();
         YearMonth currentMonth = YearMonth.from(today);
         CurrencyConverter converter = exchangeRateService.converter();
         List<Account> allAccounts = accountRepository.findAll();
+        // Todo se lee una vez y cada mes se calcula en memoria (antes: una consulta por cuenta y mes)
+        Map<Long, List<AccountBalanceSnapshot>> snapshots = snapshotRepository.findAllByOrderBySnapshotDateAsc().stream()
+                .collect(Collectors.groupingBy(s -> s.getAccount().getId()));
+        History past = new History(snapshots, investmentService.holdingsTimeline(), cryptoService.holdingsTimeline());
 
         List<NetWorthEvolutionResponse.Point> points = new ArrayList<>();
         List<Boolean> withData = new ArrayList<>();
         for (int i = months - 1; i >= 1; i--) {
             LocalDate end = currentMonth.minusMonths(i).atEndOfMonth();
-            PointWithData p = pointAt(end, allAccounts, converter);
+            PointWithData p = pointAt(end, allAccounts, converter, past);
             points.add(p.point());
             withData.add(p.hasData());
         }
@@ -143,12 +154,30 @@ public class NetWorthService {
     private record Estimate(String method, double monthlyChange, double spread) {
     }
 
-    private PointWithData pointAt(LocalDate date, List<Account> accounts, CurrencyConverter converter) {
+    /** Datos ya leidos para calcular el patrimonio de meses pasados sin volver a la base de datos. */
+    private record History(Map<Long, List<AccountBalanceSnapshot>> snapshotsByAccount,
+                           Function<LocalDate, List<InvestmentHoldingResponse>> investments,
+                           Function<LocalDate, List<CryptoHoldingResponse>> crypto) {
+
+        /** Ultimo saldo registrado de la cuenta en o antes de la fecha (los saldos van del mas antiguo al mas reciente). */
+        Optional<AccountBalanceSnapshot> lastSnapshot(Long accountId, LocalDate date) {
+            AccountBalanceSnapshot last = null;
+            for (AccountBalanceSnapshot s : snapshotsByAccount.getOrDefault(accountId, List.of())) {
+                if (s.getSnapshotDate().isAfter(date)) {
+                    break;
+                }
+                last = s;
+            }
+            return Optional.ofNullable(last);
+        }
+    }
+
+    private PointWithData pointAt(LocalDate date, List<Account> accounts, CurrencyConverter converter, History past) {
         boolean hasData = false;
         BigDecimal assets = BigDecimal.ZERO;
         BigDecimal debts = BigDecimal.ZERO;
         for (Account a : accounts) {
-            var snapshot = snapshotRepository.findFirstByAccountIdAndSnapshotDateLessThanEqualOrderBySnapshotDateDesc(a.getId(), date);
+            var snapshot = past.lastSnapshot(a.getId(), date);
             if (snapshot.isEmpty()) {
                 continue;
             }
@@ -162,7 +191,7 @@ public class NetWorthService {
         }
 
         BigDecimal investments = BigDecimal.ZERO;
-        for (InvestmentHoldingResponse h : investmentService.holdingsAt(date)) {
+        for (InvestmentHoldingResponse h : past.investments().apply(date)) {
             hasData |= h.quantity().signum() != 0;
             if (h.currentValue() != null) {
                 investments = investments.add(converter.toBase(h.currentValue(), h.currency(), date));
@@ -170,7 +199,7 @@ public class NetWorthService {
         }
 
         BigDecimal crypto = BigDecimal.ZERO;
-        for (CryptoHoldingResponse h : cryptoService.holdingsAt(date)) {
+        for (CryptoHoldingResponse h : past.crypto().apply(date)) {
             hasData |= h.quantity().signum() != 0;
             if (h.currentValue() != null) {
                 crypto = crypto.add(converter.toBase(h.currentValue(), h.currency(), date));
@@ -201,12 +230,12 @@ public class NetWorthService {
             }
             double slope = sxy / sxx;
             double intercept = meanY - slope * meanX;
-            double sse = 0;
-            for (int i = 0; i < n; i++) {
-                double residual = y[i] - (intercept + slope * i);
-                sse += residual * residual;
+            // Lo que cambia el patrimonio de un mes al siguiente (no la distancia a la recta, que se acumula mes a mes)
+            double[] changes = new double[n - 1];
+            for (int i = 1; i < n; i++) {
+                changes[i - 1] = y[i] - y[i - 1];
             }
-            return new Estimate("TREND", slope, Math.sqrt(sse / (n - 2)));
+            return new Estimate("TREND", slope, monthlySpread(changes));
         }
 
         List<Double> savings = new ArrayList<>();
@@ -222,9 +251,35 @@ public class NetWorthService {
             return null;
         }
         double mean = savings.stream().mapToDouble(Double::doubleValue).average().orElse(0);
-        double variance = savings.size() < 2 ? 0
-                : savings.stream().mapToDouble(s -> (s - mean) * (s - mean)).sum() / (savings.size() - 1);
-        return new Estimate("SAVINGS", mean, Math.sqrt(variance));
+        return new Estimate("SAVINGS", mean, monthlySpread(savings.stream().mapToDouble(Double::doubleValue).toArray()));
+    }
+
+    /**
+     * Desviacion tipica de un mes cualquiera, robusta frente a meses atipicos: 1,4826 x la mediana de las desviaciones
+     * absolutas respecto a la mediana (MAD), que en una normal equivale a la desviacion tipica pero no se dispara por
+     * un valor extremo. Si la mayoria de meses son iguales (MAD = 0), usa la desviacion media absoluta (x 1,2533),
+     * para no dar un intervalo nulo cuando si hay algun mes distinto.
+     */
+    static double monthlySpread(double[] values) {
+        if (values.length < 2) {
+            return 0;
+        }
+        double median = median(values);
+        double[] deviations = new double[values.length];
+        double sumDeviation = 0;
+        for (int i = 0; i < values.length; i++) {
+            deviations[i] = Math.abs(values[i] - median);
+            sumDeviation += deviations[i];
+        }
+        double mad = median(deviations);
+        return mad > 0 ? 1.4826 * mad : 1.2533 * sumDeviation / values.length;
+    }
+
+    private static double median(double[] values) {
+        double[] sorted = values.clone();
+        java.util.Arrays.sort(sorted);
+        int mid = sorted.length / 2;
+        return sorted.length % 2 == 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
     }
 
     private static BigDecimal money(double value) {

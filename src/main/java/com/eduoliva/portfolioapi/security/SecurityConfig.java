@@ -16,11 +16,12 @@ import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
 
 /**
- * Seguridad de la API: todo /api/** exige un JWT de acceso salvo los pasos del login (con clave o desde un dispositivo de confianza).
+ * Seguridad de la API: todo /api/** exige un JWT de acceso salvo los pasos del login (con clave o desde un dispositivo de confianza)
+ * y el registro de pagos de Cartera, que lleva su propia clave limitada (ver WalletKeyVerifier).
  * Sin sesiones ni cookies (cada peticion lleva su token), por eso no hace falta proteccion CSRF.
  */
 @Configuration
-@EnableConfigurationProperties({AuthProperties.class, WebAuthnProperties.class})
+@EnableConfigurationProperties({AuthProperties.class, WebAuthnProperties.class, WalletProperties.class})
 public class SecurityConfig {
 
     @Bean
@@ -36,6 +37,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/login/passkey",
                                 "/api/auth/login/device/options", "/api/auth/login/device").permitAll()
+                        // El atajo de Cartera no lleva JWT: su clave propia la comprueba WalletKeyVerifier
+                        .requestMatchers(HttpMethod.POST, "/api/wallet/transactions").permitAll()
                         // Solo existen si API_DOCS_ENABLED=true; si no, responden 404
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                         .requestMatchers("/error").permitAll()

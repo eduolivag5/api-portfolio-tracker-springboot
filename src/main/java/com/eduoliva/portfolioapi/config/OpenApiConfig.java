@@ -35,6 +35,8 @@ public class OpenApiConfig {
     public static final String TAG_INVESTMENT_TRANSACTIONS = "Inversiones - Operaciones";
     public static final String TAG_CRYPTO_ASSETS = "Cripto - Activos";
     public static final String TAG_CRYPTO_TRANSACTIONS = "Cripto - Operaciones";
+    public static final String TAG_SYNC = "Sincronizacion";
+    public static final String TAG_WALLET = "Cartera (Apple Pay)";
 
     @Bean
     public OpenAPI portfolioOpenApi() {
@@ -75,6 +77,8 @@ public class OpenApiConfig {
                         new Tag().name(TAG_INVESTMENT_ASSETS).description("Acciones, ETF, fondos y bonos, y posiciones calculadas"),
                         new Tag().name(TAG_INVESTMENT_TRANSACTIONS).description("Compras, ventas, dividendos y splits"),
                         new Tag().name(TAG_CRYPTO_ASSETS).description("Criptomonedas seguidas y posiciones calculadas"),
-                        new Tag().name(TAG_CRYPTO_TRANSACTIONS).description("Compras, ventas, transferencias y recompensas de criptomonedas")));
+                        new Tag().name(TAG_CRYPTO_TRANSACTIONS).description("Compras, ventas, transferencias y recompensas de criptomonedas"),
+                        new Tag().name(TAG_SYNC).description("Saber si los datos han cambiado sin volver a descargarlos"),
+                        new Tag().name(TAG_WALLET).description("Pagos con Apple Pay apuntados desde Atajos del iPhone")));
     }
 }

@@ -80,6 +80,10 @@ public class Account extends BaseEntity {
     @Column(name = "ownership_percent", precision = 5, scale = 2)
     private BigDecimal ownershipPercent;
 
+    /** Nombre de su tarjeta en Cartera (Apple Pay): los pagos con ella que llegan desde Atajos se apuntan en esta cuenta. */
+    @Column(name = "wallet_card_name", length = 100)
+    private String walletCardName;
+
     /** Porcentaje de propiedad efectivo: el indicado o 100 si no se ha indicado. */
     public BigDecimal getEffectiveOwnershipPercent() {
         return ownershipPercent != null ? ownershipPercent : BigDecimal.valueOf(100);

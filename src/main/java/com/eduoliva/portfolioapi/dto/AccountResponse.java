@@ -28,6 +28,7 @@ public record AccountResponse(
         String notes,
         @Schema(description = "Parte de la cuenta que es tuya, en % (100 si no es compartida)") BigDecimal ownershipPercent,
         @Schema(description = "Tu parte del saldo actual: el saldo por el porcentaje de propiedad") BigDecimal ownedBalance,
+        @Schema(description = "Nombre de su tarjeta en Cartera (Apple Pay), si tiene") String walletCardName,
         Instant createdAt,
         Instant updatedAt
 ) {
@@ -36,6 +37,6 @@ public record AccountResponse(
                 a.getCurrentBalance(), a.isActive(), a.getType().isLiability(),
                 a.getAnnualInterestRate(), a.getInterestFrequency(), a.getInitialAmount(), a.getOpeningDate(),
                 a.getMaturityDate(), a.getMonthlyPayment(), a.getNotes(), a.getEffectiveOwnershipPercent(),
-                a.ownedShare(a.getCurrentBalance()), a.getCreatedAt(), a.getUpdatedAt());
+                a.ownedShare(a.getCurrentBalance()), a.getWalletCardName(), a.getCreatedAt(), a.getUpdatedAt());
     }
 }

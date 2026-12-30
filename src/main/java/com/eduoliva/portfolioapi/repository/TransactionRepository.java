@@ -54,6 +54,12 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long>,
 
     List<Transaction> findByReimbursedTransactionIdOrderByTransactionDateAscIdAsc(Long expenseId);
 
+    /** Posibles duplicados de un pago de Cartera: mismo dia, tipo e importe. */
+    List<Transaction> findByTransactionDateAndTypeAndAmount(LocalDate date, TransactionType type, BigDecimal amount);
+
+    /** Ultimos movimientos de un tipo con categoria, del mas reciente al mas antiguo (para deducir la categoria de un comercio). */
+    List<Transaction> findTop300ByTypeAndCategoryIsNotNullOrderByTransactionDateDescIdDesc(TransactionType type);
+
     /** Movimientos de una cuenta posteriores a un saldo anotado: de dias siguientes, o del mismo dia pero creados despues. */
     @Query("""
             select t from Transaction t

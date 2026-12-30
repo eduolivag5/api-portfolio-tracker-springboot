@@ -62,6 +62,18 @@ public record AccountRequest(
 
         @Schema(description = "Parte de la cuenta que es tuya, en %. Solo esa parte cuenta en el patrimonio y los totales. Por defecto 100. "
                 + "0 = cuenta de otra persona: no suma nada, pero sirve como origen o destino de traspasos (p. ej. su aportacion a una cuenta conjunta)", example = "50")
-        @DecimalMin("0") @DecimalMax("100") BigDecimal ownershipPercent
+        @DecimalMin("0") @DecimalMax("100") BigDecimal ownershipPercent,
+
+        @Schema(description = "Nombre de su tarjeta en Cartera del iPhone, tal cual aparece alli: los pagos con Apple Pay con esa tarjeta "
+                + "(registrados desde Atajos en POST /api/wallet/transactions) se apuntan en esta cuenta", example = "ING Débito")
+        @Size(max = 100) String walletCardName
 ) {
+    /** Sin tarjeta de Cartera. */
+    public AccountRequest(String name, AccountType type, String institution, String currency, BigDecimal currentBalance,
+                          Boolean active, BigDecimal annualInterestRate, Frequency interestFrequency, BigDecimal initialAmount,
+                          LocalDate openingDate, LocalDate maturityDate, BigDecimal monthlyPayment, String notes,
+                          BigDecimal ownershipPercent) {
+        this(name, type, institution, currency, currentBalance, active, annualInterestRate, interestFrequency, initialAmount,
+                openingDate, maturityDate, monthlyPayment, notes, ownershipPercent, null);
+    }
 }

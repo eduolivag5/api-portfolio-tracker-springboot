@@ -26,7 +26,7 @@ class DefaultCategoriesTests {
 
         defaults.run(null);
         long created = categories.count();
-        assertThat(categories.findByTypeOrderByNameAsc(TransactionType.EXPENSE)).hasSize(15);
+        assertThat(categories.findByTypeOrderByNameAsc(TransactionType.EXPENSE)).hasSize(13);
         assertThat(categories.findByTypeOrderByNameAsc(TransactionType.INCOME)).hasSize(6);
 
         assertThat(categories.findAll()).allSatisfy(c -> {

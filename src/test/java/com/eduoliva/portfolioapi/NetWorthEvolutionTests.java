@@ -80,6 +80,25 @@ class NetWorthEvolutionTests {
     }
 
     @Test
+    void anOneOffMonthDoesNotWidenTheWholeForecast() {
+        Long id = account("Corriente", AccountType.CHECKING, "0");
+        // Ahorro de 80-150 al mes, salvo un mes con una paga extra de 3000
+        String[] balances = {"1000", "1100", "1180", "1330", "1450", "4450", "4540", "4650", "4770", "4870", "4990"};
+        for (int i = 0; i < balances.length; i++) {
+            balance(id, balances[i], balances.length - i);
+        }
+        accounts.updateBalance(id, new BalanceUpdateRequest(new BigDecimal("5100"), LocalDate.now(), null));
+
+        NetWorthEvolutionResponse evolution = netWorth.evolution(12, 12);
+
+        assertThat(evolution.method()).isEqualTo("TREND");
+        NetWorthEvolutionResponse.ForecastPoint last = evolution.forecast().getLast();
+        // Con la dispersion respecto a la recta el intervalo a un año era de unos 7.000; con la de cada mes, de unos 130
+        assertThat(last.high().subtract(last.low())).isLessThan(new BigDecimal("1000"));
+        assertThat(last.low()).isLessThan(last.netWorth());
+    }
+
+    @Test
     void withLittleHistoryForecastUsesAverageSavings() {
         account("Corriente", AccountType.CHECKING, "5000");
         movement(TransactionType.INCOME, "2000", 1);
