@@ -11,9 +11,14 @@ import org.springframework.web.client.RestClientException;
 
 import java.math.BigDecimal;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 
 /**
  * Cliente de la API propia de precios (proyecto "CoinMarketCap API"), que reenvia las respuestas de CoinMarketCap.
@@ -62,6 +67,35 @@ public class CryptoPriceClient {
         return body == null || body.data() == null ? Map.of() : body.data();
     }
 
+    /**
+     * Precio de cierre de cada dia entre {@code from} y {@code to} (incluidos) de varias monedas a la vez, por id de
+     * CoinMarketCap, en {@code currency}. CoinMarketCap da el precio a las 00:00 UTC de cada dia: ese es el cierre del
+     * dia anterior. Clave: id; dentro, fecha -> precio.
+     */
+    public Map<String, Map<LocalDate, BigDecimal>> dailyCloses(Collection<String> ids, LocalDate from, LocalDate to, String currency) {
+        Historical body = get(Historical.class,
+                "/crypto/quotes/historical?id={ids}&time_start={from}&time_end={to}&interval=daily&convert={currency}",
+                String.join(",", ids), from.plusDays(1), to.plusDays(1), currency);
+        Map<String, Map<LocalDate, BigDecimal>> result = new HashMap<>();
+        if (body == null || body.data() == null) {
+            return result;
+        }
+        body.data().forEach((id, coin) -> {
+            Map<LocalDate, BigDecimal> closes = new TreeMap<>();
+            if (coin != null && coin.quotes() != null) {
+                for (HistoricalQuote q : coin.quotes()) {
+                    Quote quote = q.quote() == null ? null : q.quote().get(currency);
+                    if (q.timestamp() != null && quote != null && quote.price() != null) {
+                        LocalDate day = Instant.parse(q.timestamp()).atZone(ZoneOffset.UTC).toLocalDate().minusDays(1);
+                        closes.put(day, quote.price());
+                    }
+                }
+            }
+            result.put(id, closes);
+        });
+        return result;
+    }
+
     private <T> T get(Class<T> type, String uri, Object... variables) {
         try {
             return rest.get().uri(uri, variables).retrieve().body(type);
@@ -76,6 +110,15 @@ public class CryptoPriceClient {
     }
 
     public record Quotes(Map<String, Coin> data) {
+    }
+
+    public record Historical(Map<String, HistoricalCoin> data) {
+    }
+
+    public record HistoricalCoin(List<HistoricalQuote> quotes) {
+    }
+
+    public record HistoricalQuote(String timestamp, Map<String, Quote> quote) {
     }
 
     /** {@code rank} viene en /crypto/map y {@code cmcRank} en listados y cotizaciones. */

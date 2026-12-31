@@ -30,6 +30,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 @RestController
+@org.springframework.validation.annotation.Validated
 @RequestMapping("/api/investments/assets")
 @RequiredArgsConstructor
 @Tag(name = OpenApiConfig.TAG_INVESTMENT_ASSETS)
@@ -52,8 +53,30 @@ public class InvestmentAssetController {
 
                     Las comisiones e impuestos suman al coste de las compras y restan de ventas y dividendos.""")
     @GetMapping("/holdings")
-    public List<InvestmentHoldingResponse> holdings() {
-        return assetService.holdings();
+    public List<InvestmentHoldingResponse> holdings(
+            @Parameter(description = "Moneda de los importes (EUR o USD). Sin ella, cada activo en su moneda de cotizacion")
+            @RequestParam(required = false) @jakarta.validation.constraints.Pattern(regexp = "EUR|USD") String currency) {
+        return assetService.holdings(currency);
+    }
+
+    @Operation(summary = "Dar de alta un valor de Yahoo Finance",
+            description = "Crea el activo con el nombre, tipo, moneda y precio que da Yahoo Finance (o devuelve el que ya existe con ese simbolo). Su precio se actualiza solo.")
+    @ApiResponse(responseCode = "200", description = "OK")
+    @ApiErrors.BadRequest
+    @PostMapping("/from-market")
+    public InvestmentAssetResponse createFromMarket(@Valid @RequestBody com.eduoliva.portfolioapi.dto.MarketAssetRequest request) {
+        return assetService.createFromMarket(request.symbol());
+    }
+
+    @Operation(summary = "Precio objetivo de venta",
+            description = "Pone el precio por titulo al que se quiere vender (en EUR o USD). Con `price` vacio se quita.")
+    @ApiResponse(responseCode = "200", description = "OK")
+    @ApiErrors.BadRequest
+    @ApiErrors.NotFound
+    @PutMapping("/{id}/target-price")
+    public InvestmentAssetResponse updateTargetPrice(@Parameter(description = "Id del activo") @PathVariable Long id,
+                                                     @Valid @RequestBody com.eduoliva.portfolioapi.dto.CryptoTargetPriceRequest request) {
+        return assetService.updateTargetPrice(id, request.price(), request.currency());
     }
 
     @Operation(summary = "Obtener un activo")

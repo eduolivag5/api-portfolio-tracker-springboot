@@ -6,6 +6,7 @@ import com.eduoliva.portfolioapi.dto.CryptoAssetRequest;
 import com.eduoliva.portfolioapi.dto.CryptoAssetResponse;
 import com.eduoliva.portfolioapi.dto.CryptoHoldingResponse;
 import com.eduoliva.portfolioapi.dto.CryptoPriceUpdateRequest;
+import com.eduoliva.portfolioapi.dto.CryptoTargetPriceRequest;
 import com.eduoliva.portfolioapi.service.CryptoAssetService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -112,6 +113,17 @@ public class CryptoAssetController {
     public CryptoAssetResponse updatePrice(@Parameter(description = "Id del criptoactivo") @PathVariable Long id,
                                            @Valid @RequestBody CryptoPriceUpdateRequest request) {
         return assetService.updatePrice(id, request.price());
+    }
+
+    @Operation(summary = "Precio objetivo de venta",
+            description = "Pone el precio por unidad al que se quiere vender (en EUR o USD). Con `price` vacio se quita.")
+    @ApiResponse(responseCode = "200", description = "OK")
+    @ApiErrors.BadRequest
+    @ApiErrors.NotFound
+    @PutMapping("/{id}/target-price")
+    public CryptoAssetResponse updateTargetPrice(@Parameter(description = "Id del criptoactivo") @PathVariable Long id,
+                                                 @Valid @RequestBody CryptoTargetPriceRequest request) {
+        return assetService.updateTargetPrice(id, request.price(), request.currency());
     }
 
     @Operation(summary = "Eliminar un criptoactivo", description = "Borra el criptoactivo **y todas sus operaciones**.")

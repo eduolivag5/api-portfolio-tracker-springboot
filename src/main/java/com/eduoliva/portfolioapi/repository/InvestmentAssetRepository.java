@@ -14,5 +14,9 @@ public interface InvestmentAssetRepository extends JpaRepository<InvestmentAsset
 
     boolean existsBySymbolIgnoreCase(String symbol);
 
+    java.util.Optional<InvestmentAsset> findBySymbolIgnoreCase(String symbol);
+
+    List<InvestmentAsset> findByPriceSymbolNotNull();
+
     boolean existsBySymbolIgnoreCaseAndIdNot(String symbol, Long id);
 }

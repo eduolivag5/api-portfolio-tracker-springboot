@@ -47,4 +47,23 @@ public class InvestmentAsset extends BaseEntity {
 
     @Column(length = 500)
     private String notes;
+
+    /** Simbolo en Yahoo Finance (ej. "AAPL", "0P00000RQC.F"): con el, el precio se actualiza solo. Null = precio a mano. */
+    @Column(name = "price_symbol", length = 30)
+    private String priceSymbol;
+
+    /** Si Yahoo da su precio en centimos (Londres, en peniques): se divide entre 100. */
+    @Column(name = "minor_units", nullable = false)
+    private boolean minorUnits;
+
+    /** Variacion del precio en la ultima sesion, en %. */
+    @Column(name = "day_change_percent", precision = 19, scale = 6)
+    private BigDecimal dayChangePercent;
+
+    /** Precio por titulo al que se quiere vender (en {@link #targetPriceCurrency}); null sin objetivo. */
+    @Column(name = "target_price", precision = 30, scale = 10)
+    private BigDecimal targetPrice;
+
+    @Column(name = "target_price_currency", length = 3)
+    private String targetPriceCurrency;
 }

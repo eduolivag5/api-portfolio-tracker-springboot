@@ -74,6 +74,21 @@ class CryptoPriceTests {
     }
 
     @Test
+    void targetPriceIsSavedWithItsCurrencyAndCanBeRemoved() {
+        Long btc = assets.create(new CryptoAssetRequest("BTC", "Bitcoin", "1", null, null, null)).id();
+
+        var withTarget = assets.updateTargetPrice(btc, new BigDecimal("150000"), "EUR");
+        assertThat(withTarget.targetPrice()).isEqualByComparingTo("150000");
+        assertThat(withTarget.targetPriceCurrency()).isEqualTo("EUR");
+        // Sin moneda, la del precio actual (USD)
+        assertThat(assets.updateTargetPrice(btc, new BigDecimal("2"), null).targetPriceCurrency()).isEqualTo("USD");
+
+        var removed = assets.updateTargetPrice(btc, null, "EUR");
+        assertThat(removed.targetPrice()).isNull();
+        assertThat(removed.targetPriceCurrency()).isNull();
+    }
+
+    @Test
     void usesRankingPriceWhenQuoteComesInAnotherCurrency() {
         Long sol = assets.create(new CryptoAssetRequest("SOL", "Solana", "5426", null, null, null)).id();
         when(client.quotes(any(), eq("USD"))).thenReturn(Map.of(
@@ -140,9 +155,19 @@ class CryptoPriceTests {
         respond(server, "/api/v1/crypto/quotes/id", """
                 {"data":{"1":{"id":1,"name":"Bitcoin","symbol":"BTC","cmc_rank":1,"tags":[],
                  "quote":{"EUR":{"price":85000.12,"percent_change_24h":-1.5}}}}}""");
+        respond(server, "/api/v1/crypto/quotes/historical", """
+                {"status":{"error_code":0},"data":{"1":{"id":1,"name":"Bitcoin","symbol":"BTC","quotes":[
+                 {"timestamp":"2026-12-26T00:00:00.000Z","quote":{"USD":{"price":95000.5}}},
+                 {"timestamp":"2026-12-27T00:00:00.000Z","quote":{"USD":{"price":96000.25}}}]}}}""");
         server.start();
         try {
             CryptoPriceClient real = new CryptoPriceClient("http://localhost:" + server.getAddress().getPort() + "/api/v1");
+
+            // El precio de las 00:00 UTC es el cierre del dia anterior
+            Map<java.time.LocalDate, BigDecimal> closes = real.dailyCloses(List.of("1"),
+                    java.time.LocalDate.of(2026, 12, 25), java.time.LocalDate.of(2026, 12, 26), "USD").get("1");
+            assertThat(closes).containsOnlyKeys(java.time.LocalDate.of(2026, 12, 25), java.time.LocalDate.of(2026, 12, 26));
+            assertThat(closes.get(java.time.LocalDate.of(2026, 12, 25))).isEqualByComparingTo("95000.5");
 
             Coin listed = real.listings(200, "EUR").getFirst();
             assertThat(listed.ranking()).isEqualTo(1);

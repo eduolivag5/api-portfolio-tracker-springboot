@@ -36,7 +36,8 @@ public class CryptoPriceService {
     private static final int LISTING_SIZE = 200;
     private static final int MAX_RESULTS = 20;
     private static final Duration LISTING_TTL = Duration.ofMinutes(10);
-    private static final Duration QUOTES_TTL = Duration.ofMinutes(5);
+    /** Lo que se reutiliza una consulta de precios: la pagina de cripto los pide cada 2 min (asi cada peticion trae precios nuevos). */
+    private static final Duration QUOTES_TTL = Duration.ofSeconds(100);
 
     private final CryptoPriceClient client;
     private final CryptoAssetRepository assetRepository;
@@ -119,7 +120,7 @@ public class CryptoPriceService {
     /**
      * Pide el precio actual (en {@code app.crypto-prices.currency}, USD) de los criptoactivos enlazados con
      * CoinMarketCap ({@code externalId} numerico) y lo guarda; su moneda del precio pasa a ser esa.
-     * Con {@code force = false}, si se consulto hace menos de 5 minutos se devuelve lo mismo.
+     * Con {@code force = false}, si se consulto hace menos de 100 segundos se devuelve lo mismo.
      */
     public CryptoPriceRefreshResponse refresh(boolean force) {
         List<CryptoAsset> assets = assetRepository.findAllByOrderBySymbolAsc();

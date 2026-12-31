@@ -19,6 +19,11 @@ public record InvestmentHoldingResponse(
         @Schema(description = "Ganancia o perdida no realizada. `null` sin precio actual", example = "457.50") BigDecimal unrealizedProfitLoss,
         @Schema(description = "Ganancia o perdida de las ventas, descontando comisiones e impuestos", example = "120.00") BigDecimal realizedProfitLoss,
         @Schema(description = "Dividendos cobrados, descontando comisiones y retenciones", example = "35.20") BigDecimal netDividends,
-        @Schema(description = "Moneda de los importes", example = "USD") String currency
+        @Schema(description = "Moneda de los importes", example = "USD") String currency,
+        @Schema(description = "Total gastado en compras (comisiones e impuestos incluidos)", example = "3500.00") BigDecimal totalInvested,
+        @Schema(description = "Total cobrado en ventas (menos comisiones e impuestos)", example = "620.00") BigDecimal totalSoldProceeds,
+        @Schema(description = "No realizado + realizado + dividendos. `null` sin precio si aun quedan titulos", example = "612.70") BigDecimal totalProfitLoss,
+        @Schema(description = "Moneda del precio actual y del coste medio (la de cotizacion)", example = "USD") String priceCurrency,
+        @Schema(description = "Variacion del precio en la ultima sesion, en %", example = "-0.98") BigDecimal dayChangePercent
 ) {
 }

@@ -15,10 +15,13 @@ public record CryptoAssetResponse(
         BigDecimal currentPrice,
         String priceCurrency,
         Instant priceUpdatedAt,
-        String notes
+        String notes,
+        @Schema(description = "Precio objetivo de venta por unidad (null sin objetivo)", example = "150000") BigDecimal targetPrice,
+        @Schema(description = "Moneda del precio objetivo", example = "USD") String targetPriceCurrency
 ) {
     public static CryptoAssetResponse from(CryptoAsset a) {
         return new CryptoAssetResponse(a.getId(), a.getSymbol(), a.getName(), a.getExternalId(),
-                a.getCurrentPrice(), a.getPriceCurrency(), a.getPriceUpdatedAt(), a.getNotes());
+                a.getCurrentPrice(), a.getPriceCurrency(), a.getPriceUpdatedAt(), a.getNotes(),
+                a.getTargetPrice(), a.getTargetPrice() == null ? null : a.getTargetPriceCurrency());
     }
 }

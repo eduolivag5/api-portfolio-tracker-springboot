@@ -70,6 +70,14 @@ public class CryptoAssetService {
         return CryptoAssetResponse.from(asset);
     }
 
+    /** Pone (o quita, con precio null) el precio objetivo de venta. Sin moneda, la del precio actual. */
+    public CryptoAssetResponse updateTargetPrice(Long id, BigDecimal price, String currency) {
+        CryptoAsset asset = getEntity(id);
+        asset.setTargetPrice(price);
+        asset.setTargetPriceCurrency(price == null ? null : currency != null ? currency : asset.getPriceCurrency());
+        return CryptoAssetResponse.from(asset);
+    }
+
     public void delete(Long id) {
         assetRepository.delete(getEntity(id));
     }
@@ -112,6 +120,12 @@ public class CryptoAssetService {
      */
     @Transactional(readOnly = true)
     public Function<LocalDate, List<CryptoHoldingResponse>> holdingsTimeline() {
+        return holdingsTimeline(null);
+    }
+
+    /** Como {@link #holdingsTimeline()}, con los importes en {@code currency} (cada operacion al cambio de su dia). */
+    @Transactional(readOnly = true)
+    public Function<LocalDate, List<CryptoHoldingResponse>> holdingsTimeline(String currency) {
         List<CryptoTransaction> all = transactionRepository.findAll().stream()
                 .sorted(Comparator.comparing(CryptoTransaction::getTransactionDate))
                 .toList();
@@ -122,7 +136,7 @@ public class CryptoAssetService {
                     .filter(t -> !t.getTransactionDate().toLocalDate().isAfter(date))
                     .collect(Collectors.groupingBy(t -> t.getAsset().getId()));
             return assets.stream()
-                    .map(a -> computeHolding(a, byAsset.getOrDefault(a.getId(), List.of()), converter, null, date))
+                    .map(a -> computeHolding(a, byAsset.getOrDefault(a.getId(), List.of()), converter, currency, date))
                     .toList();
         };
     }

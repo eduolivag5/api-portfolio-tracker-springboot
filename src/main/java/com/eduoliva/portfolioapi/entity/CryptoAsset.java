@@ -39,4 +39,11 @@ public class CryptoAsset extends BaseEntity {
 
     @Column(length = 500)
     private String notes;
+
+    /** Precio por unidad al que se quiere vender (en {@link #targetPriceCurrency}); null sin objetivo. */
+    @Column(name = "target_price", precision = 30, scale = 10)
+    private BigDecimal targetPrice;
+
+    @Column(name = "target_price_currency", length = 3)
+    private String targetPriceCurrency;
 }

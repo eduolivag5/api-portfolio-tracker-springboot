@@ -45,7 +45,7 @@ public class CryptoPriceController {
                     Consulta el precio actual de los criptoactivos con `externalId` de CoinMarketCap y lo guarda. \
                     Tambien se hace automaticamente cada hora.
 
-                    Si se consulto hace menos de 5 minutos devuelve el mismo resultado, salvo con `force=true`.""")
+                    Si se consulto hace menos de 100 segundos devuelve el mismo resultado, salvo con `force=true`.""")
     @ApiResponse(responseCode = "200", description = "OK")
     @ApiResponse(responseCode = "502", description = "El servicio de precios no responde")
     @PostMapping("/refresh")
