@@ -5,6 +5,7 @@ import com.eduoliva.portfolioapi.entity.Account;
 import com.eduoliva.portfolioapi.entity.AccountBalanceSnapshot;
 import com.eduoliva.portfolioapi.entity.BaseEntity;
 import com.eduoliva.portfolioapi.entity.Budget;
+import com.eduoliva.portfolioapi.entity.BudgetRule;
 import com.eduoliva.portfolioapi.entity.Category;
 import com.eduoliva.portfolioapi.entity.CryptoAsset;
 import com.eduoliva.portfolioapi.entity.CryptoTransaction;
@@ -15,6 +16,7 @@ import com.eduoliva.portfolioapi.entity.MonthlySummary;
 import com.eduoliva.portfolioapi.entity.RecurringTransaction;
 import com.eduoliva.portfolioapi.entity.RecurringTransfer;
 import com.eduoliva.portfolioapi.entity.Transaction;
+import com.eduoliva.portfolioapi.entity.TransactionGroup;
 import com.eduoliva.portfolioapi.entity.Transfer;
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
@@ -38,9 +40,9 @@ public class SyncService {
 
     /** Datos que se ven en la web (no las passkeys ni los dispositivos de confianza). */
     private static final List<Class<? extends BaseEntity>> SYNCED = List.of(
-            Account.class, AccountBalanceSnapshot.class, Budget.class, Category.class, CryptoAsset.class,
+            Account.class, AccountBalanceSnapshot.class, Budget.class, BudgetRule.class, Category.class, CryptoAsset.class,
             CryptoTransaction.class, ExchangeRate.class, InvestmentAsset.class, InvestmentTransaction.class,
-            MonthlySummary.class, RecurringTransaction.class, RecurringTransfer.class, Transaction.class, Transfer.class);
+            MonthlySummary.class, RecurringTransaction.class, RecurringTransfer.class, Transaction.class, TransactionGroup.class, Transfer.class);
 
     private final EntityManager em;
 

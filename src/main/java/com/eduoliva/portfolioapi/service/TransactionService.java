@@ -36,6 +36,12 @@ public class TransactionService {
     @Transactional(readOnly = true)
     public List<TransactionResponse> search(LocalDate from, LocalDate to, TransactionType type,
                                             Long categoryId, Long accountId, PaymentMethod paymentMethod) {
+        return search(from, to, type, categoryId, accountId, paymentMethod, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<TransactionResponse> search(LocalDate from, LocalDate to, TransactionType type,
+                                            Long categoryId, Long accountId, PaymentMethod paymentMethod, Long groupId) {
         Specification<Transaction> spec = (root, query, cb) -> cb.conjunction();
         if (from != null) {
             spec = spec.and((root, query, cb) -> cb.greaterThanOrEqualTo(root.get("transactionDate"), from));
@@ -54,6 +60,9 @@ public class TransactionService {
         }
         if (paymentMethod != null) {
             spec = spec.and((root, query, cb) -> cb.equal(root.get("paymentMethod"), paymentMethod));
+        }
+        if (groupId != null) {
+            spec = spec.and((root, query, cb) -> cb.equal(root.get("transactionGroup").get("id"), groupId));
         }
         Sort sort = Sort.by(Sort.Order.desc("transactionDate"), Sort.Order.desc("id"));
         Map<Long, BigDecimal> reimbursed = transactionRepository.reimbursedAmounts().stream()

@@ -53,8 +53,10 @@ public class TransactionController {
             @Parameter(description = "Id de la cuenta")
             @RequestParam(required = false) Long accountId,
             @Parameter(description = "Medio de pago")
-            @RequestParam(required = false) PaymentMethod paymentMethod) {
-        return transactionService.search(from, to, type, categoryId, accountId, paymentMethod);
+            @RequestParam(required = false) PaymentMethod paymentMethod,
+            @Parameter(description = "Id del grupo (ej. los de un viaje)")
+            @RequestParam(required = false) Long groupId) {
+        return transactionService.search(from, to, type, categoryId, accountId, paymentMethod, groupId);
     }
 
     @Operation(summary = "Totales por categoria",

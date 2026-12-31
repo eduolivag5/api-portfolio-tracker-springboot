@@ -160,15 +160,49 @@ class FinanceProductsTests {
     }
 
     @Test
-    void doesNotBackfillAndGeneratesOnce() {
+    void catchesUpOnlyTheLastMonthAndGeneratesOnce() {
         Long id = recurringItem("Netflix", "12.99", Frequency.DAILY, TODAY.minusYears(1), null, true).id();
 
-        List<TransactionResponse> generated = recurring.generateDue();
-        assertThat(generated).hasSize(1);
-        assertThat(generated.getFirst().transactionDate()).isEqualTo(TODAY);
-        assertThat(generated.getFirst().recurringTransactionId()).isEqualTo(id);
+        // Al crearlo se apuntan las repeticiones de los ultimos 31 dias y la de hoy; las de antes, no
+        List<TransactionResponse> generated = generatedBy(id);
+        assertThat(generated).hasSize(32);
+        assertThat(generated).extracting(TransactionResponse::transactionDate).contains(TODAY, TODAY.minusDays(31))
+                .doesNotContain(TODAY.minusDays(32));
         assertThat(recurring.generateDue()).isEmpty();
+        assertThat(generatedBy(id)).hasSize(32);
         assertThat(recurring.findById(id).nextDate()).isEqualTo(TODAY.plusDays(1));
+    }
+
+    @Test
+    void aRecurringCreatedAfterItsDayIsRecordedOnThatDay() {
+        // La nomina cobra el dia 27 y se crea el 31: la del 27 tiene que salir
+        Long id = recurringItem("Nómina", "1500", Frequency.MONTHLY, TODAY.minusDays(4), null, false).id();
+
+        assertThat(generatedBy(id)).singleElement().satisfies(t -> assertThat(t.transactionDate()).isEqualTo(TODAY.minusDays(4)));
+        assertThat(recurring.findById(id).nextDate()).isEqualTo(TODAY.minusDays(4).plusMonths(1));
+        assertThat(recurring.generateDue()).isEmpty();
+    }
+
+    @Test
+    void aRepetitionAlreadyRecordedByHandIsLinkedInsteadOfDuplicated() {
+        Long manual = transactions.create(new TransactionRequest(TransactionType.EXPENSE, dec("1500"), null,
+                TODAY.minusDays(5), "nomina", null, null, null, null, null, null)).id();
+
+        Long id = recurringItem("Nómina", "1500", Frequency.MONTHLY, TODAY.minusDays(4), null, false).id();
+
+        assertThat(generatedBy(id)).singleElement().satisfies(t -> assertThat(t.id()).isEqualTo(manual));
+    }
+
+    @Test
+    void existingRecurringsThatNeverRecordedAnythingCatchUpAtNight() {
+        // Como los creados antes de este cambio: empezaron hace dias, no han apuntado nada y esperan al mes que viene
+        Long id = recurringItem("Alquiler", "700", Frequency.MONTHLY, TODAY.plusDays(1), null, false).id();
+        RecurringTransaction entity = recurringRepository.findById(id).orElseThrow();
+        entity.setStartDate(TODAY.minusDays(4));
+        entity.setNextDate(TODAY.minusDays(4).plusMonths(1));
+
+        assertThat(recurring.generateDue()).singleElement().satisfies(t -> assertThat(t.transactionDate()).isEqualTo(TODAY.minusDays(4)));
+        assertThat(recurring.generateDue()).isEmpty();
     }
 
     @Test
@@ -185,7 +219,7 @@ class FinanceProductsTests {
     @Test
     void deletingRecurringKeepsGeneratedTransactions() {
         Long id = recurringItem("Gimnasio", "30", Frequency.MONTHLY, TODAY, null, true).id();
-        Long txId = recurring.generateDue().getFirst().id();
+        Long txId = generatedBy(id).getFirst().id();
         em.flush();
         em.clear();
         recurring.delete(id);
@@ -227,6 +261,12 @@ class FinanceProductsTests {
                        String fee, int day) {
         return trades.create(new InvestmentTransactionRequest(assetId, type, dec(quantity), dec(price), dec(gross),
                 dec(fee), null, LocalDate.of(2026, 1, day), null, null)).id();
+    }
+
+    private List<TransactionResponse> generatedBy(Long recurringId) {
+        return transactions.search(null, null, null, null, null, null).stream()
+                .filter(t -> recurringId.equals(t.recurringTransactionId()))
+                .toList();
     }
 
     private RecurringTransactionResponse recurringItem(String description, String amount, Frequency frequency,

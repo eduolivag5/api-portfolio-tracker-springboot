@@ -80,4 +80,10 @@ public class Transaction extends BaseEntity {
 
     @Column(length = 500)
     private String notes;
+
+    /** Grupo en el que se ha metido a mano (ej. "Viaje Alemania"); null si no esta en ninguno. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "group_id")
+    @OnDelete(action = OnDeleteAction.SET_NULL)
+    private TransactionGroup transactionGroup;
 }

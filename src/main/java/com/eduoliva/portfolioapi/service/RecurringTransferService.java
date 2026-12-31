@@ -49,6 +49,7 @@ public class RecurringTransferService {
             linkFirst(recurring, request.fromTransferId());
         }
         reschedule(recurring);
+        generateNow(recurring);
         return RecurringTransferResponse.from(recurring);
     }
 
@@ -61,6 +62,7 @@ public class RecurringTransferService {
         apply(recurring, request);
         if (scheduleChanged || (!wasActive && recurring.isActive())) {
             reschedule(recurring);
+            generateNow(recurring);
         }
         return RecurringTransferResponse.from(recurring);
     }
@@ -81,18 +83,32 @@ public class RecurringTransferService {
                 r.setActive(false);
                 continue;
             }
-            while (r.getNextDate() != null && !r.getNextDate().isAfter(today)) {
-                LocalDate date = r.getNextDate();
-                Transfer transfer = transferService.createGenerated(r, date);
-                touched.add(transfer.getFromAccount());
-                touched.add(transfer.getToAccount());
-                generated.add(TransferResponse.from(transfer));
-                r.setLastGeneratedDate(date);
-                r.setNextDate(r.occurrenceOnOrAfter(date.plusDays(1)));
-            }
+            generate(r, today, generated, touched);
         }
         balanceService.recalculate(touched.toArray(Account[]::new));
         return generated;
+    }
+
+    /** Si al crearlo o cambiarle las fechas le toca hoy, se apunta ya (si no, no apareceria hasta la noche). */
+    private void generateNow(RecurringTransfer recurring) {
+        if (!recurring.isActive() || recurring.getFromAccount() == null || recurring.getToAccount() == null) {
+            return;
+        }
+        List<Account> touched = new ArrayList<>();
+        generate(recurring, LocalDate.now(), new ArrayList<>(), touched);
+        balanceService.recalculate(touched.toArray(Account[]::new));
+    }
+
+    private void generate(RecurringTransfer r, LocalDate today, List<TransferResponse> generated, List<Account> touched) {
+        while (r.getNextDate() != null && !r.getNextDate().isAfter(today)) {
+            LocalDate date = r.getNextDate();
+            Transfer transfer = transferService.createGenerated(r, date);
+            touched.add(transfer.getFromAccount());
+            touched.add(transfer.getToAccount());
+            generated.add(TransferResponse.from(transfer));
+            r.setLastGeneratedDate(date);
+            r.setNextDate(r.occurrenceOnOrAfter(date.plusDays(1)));
+        }
     }
 
     /** Traspasos previstos desde hoy hasta dentro de N dias. */

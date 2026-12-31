@@ -20,10 +20,12 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.text.Normalizer;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.TreeMap;
 import java.util.function.Predicate;
@@ -33,6 +35,15 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 @Transactional
 public class RecurringTransactionService {
+
+    /**
+     * Al empezar un recurrente con fecha de inicio pasada, se recuperan las repeticiones de los ultimos dias (ej. la
+     * nomina del dia 27 si se crea el 31). Las de antes no: solo fijan el dia, para no llenar la lista de golpe.
+     */
+    static final int CATCH_UP_DAYS = 31;
+
+    /** Una repeticion apuntada a mano se reconoce aunque su fecha se desvie hasta estos dias. */
+    static final int MATCH_DAYS = 3;
 
     private final RecurringTransactionRepository recurringRepository;
     private final TransactionRepository transactionRepository;
@@ -63,6 +74,7 @@ public class RecurringTransactionService {
             linkFirst(recurring, request.fromTransactionId());
         }
         reschedule(recurring);
+        catchUpAndGenerateNow(recurring);
         return RecurringTransactionResponse.from(recurring);
     }
 
@@ -89,6 +101,7 @@ public class RecurringTransactionService {
         apply(recurring, request);
         if (scheduleChanged || (!wasActive && recurring.isActive())) {
             reschedule(recurring);
+            catchUpAndGenerateNow(recurring);
         }
         return RecurringTransactionResponse.from(recurring);
     }
@@ -102,18 +115,81 @@ public class RecurringTransactionService {
         LocalDate today = LocalDate.now();
         List<TransactionResponse> generated = new ArrayList<>();
         List<Account> touched = new ArrayList<>();
+        // Primero, los que aun no han apuntado nada: recuperan lo de los ultimos dias (ej. creados ya pasada su fecha)
+        for (RecurringTransaction r : recurringRepository.findNeverGeneratedForUpdate(today)) {
+            catchUp(r, today, generated, touched);
+        }
         for (RecurringTransaction r : recurringRepository.findDueForUpdate(today)) {
-            while (r.getNextDate() != null && !r.getNextDate().isAfter(today)) {
-                LocalDate date = r.getNextDate();
-                Transaction transaction = transactionRepository.save(toTransaction(r, date));
-                touched.add(transaction.getAccount());
-                generated.add(TransactionResponse.from(transaction, BigDecimal.ZERO));
-                r.setLastGeneratedDate(date);
-                r.setNextDate(r.occurrenceOnOrAfter(date.plusDays(1)));
-            }
+            generate(r, today, generated, touched);
         }
         balanceService.recalculate(touched.toArray(Account[]::new));
         return generated;
+    }
+
+    /**
+     * Si al crearlo o cambiarle las fechas le toca hoy, se apunta ya: si no, no apareceria hasta la generacion de
+     * la noche (y entretanto ni como movimiento ni como previsto).
+     */
+    private void catchUpAndGenerateNow(RecurringTransaction recurring) {
+        if (!recurring.isActive()) {
+            return;
+        }
+        LocalDate today = LocalDate.now();
+        List<Account> touched = new ArrayList<>();
+        List<TransactionResponse> generated = new ArrayList<>();
+        catchUp(recurring, today, generated, touched);
+        generate(recurring, today, generated, touched);
+        balanceService.recalculate(touched.toArray(Account[]::new));
+    }
+
+    /**
+     * Si aun no ha apuntado nada, apunta las repeticiones de los ultimos CATCH_UP_DAYS dias hasta hoy. Si una ya
+     * estaba apuntada a mano (mismo tipo, importe y descripcion, en fechas cercanas), la vincula en vez de duplicarla.
+     */
+    private void catchUp(RecurringTransaction r, LocalDate today, List<TransactionResponse> generated, List<Account> touched) {
+        if (r.getLastGeneratedDate() != null) {
+            return;
+        }
+        LocalDate from = r.getStartDate().isAfter(today.minusDays(CATCH_UP_DAYS)) ? r.getStartDate() : today.minusDays(CATCH_UP_DAYS);
+        LocalDate date = r.occurrenceOnOrAfter(from);
+        while (date != null && !date.isAfter(today)) {
+            Transaction existing = findManualRepetition(r, date);
+            if (existing != null) {
+                existing.setRecurringTransaction(r);
+            } else {
+                Transaction transaction = transactionRepository.save(toTransaction(r, date));
+                touched.add(transaction.getAccount());
+                generated.add(TransactionResponse.from(transaction, BigDecimal.ZERO));
+            }
+            r.setLastGeneratedDate(date);
+            date = r.occurrenceOnOrAfter(date.plusDays(1));
+        }
+        r.setNextDate(date);
+    }
+
+    private Transaction findManualRepetition(RecurringTransaction r, LocalDate date) {
+        String description = normalize(r.getDescription());
+        return transactionRepository.findByTypeAndAmountAndTransactionDateBetweenAndRecurringTransactionIsNull(
+                        r.getType(), r.getAmount(), date.minusDays(MATCH_DAYS), date.plusDays(MATCH_DAYS)).stream()
+                .filter(t -> normalize(t.getDescription()).equals(description))
+                .min(Comparator.comparing(t -> Math.abs(t.getTransactionDate().toEpochDay() - date.toEpochDay())))
+                .orElse(null);
+    }
+
+    private static String normalize(String text) {
+        return Normalizer.normalize(text == null ? "" : text, Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "").trim().toLowerCase(Locale.ROOT);
+    }
+
+    private void generate(RecurringTransaction r, LocalDate today, List<TransactionResponse> generated, List<Account> touched) {
+        while (r.getNextDate() != null && !r.getNextDate().isAfter(today)) {
+            LocalDate date = r.getNextDate();
+            Transaction transaction = transactionRepository.save(toTransaction(r, date));
+            touched.add(transaction.getAccount());
+            generated.add(TransactionResponse.from(transaction, BigDecimal.ZERO));
+            r.setLastGeneratedDate(date);
+            r.setNextDate(r.occurrenceOnOrAfter(date.plusDays(1)));
+        }
     }
 
     /** Cobros y pagos previstos desde hoy hasta dentro de N dias. */

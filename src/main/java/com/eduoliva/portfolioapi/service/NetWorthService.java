@@ -9,20 +9,25 @@ import com.eduoliva.portfolioapi.entity.AccountBalanceSnapshot;
 import com.eduoliva.portfolioapi.entity.enums.TransactionType;
 import com.eduoliva.portfolioapi.repository.AccountBalanceSnapshotRepository;
 import com.eduoliva.portfolioapi.repository.AccountRepository;
+import com.eduoliva.portfolioapi.repository.TransactionRepository;
+import com.eduoliva.portfolioapi.repository.TransferRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 @Service
 @RequiredArgsConstructor
@@ -42,6 +47,8 @@ public class NetWorthService {
     private final CryptoAssetService cryptoService;
     private final ExchangeRateService exchangeRateService;
     private final TransactionTotals totals;
+    private final TransactionRepository transactionRepository;
+    private final TransferRepository transferRepository;
 
     public NetWorthResponse current() {
         LocalDate today = LocalDate.now();
@@ -111,7 +118,15 @@ public class NetWorthService {
         // Todo se lee una vez y cada mes se calcula en memoria (antes: una consulta por cuenta y mes)
         Map<Long, List<AccountBalanceSnapshot>> snapshots = snapshotRepository.findAllByOrderBySnapshotDateAsc().stream()
                 .collect(Collectors.groupingBy(s -> s.getAccount().getId()));
-        History past = new History(snapshots, investmentService.holdingsTimeline(), cryptoService.holdingsTimeline());
+        Map<Long, Account> accountsById = allAccounts.stream().collect(Collectors.toMap(Account::getId, a -> a));
+        Map<Long, List<Flow>> flows = flows(accountsById, converter);
+        // Desde cuando hay datos de las cuentas: el primer saldo anotado o el primer movimiento o traspaso de una cuenta
+        LocalDate accountsSince = Stream.concat(
+                        snapshots.values().stream().flatMap(List::stream).map(AccountBalanceSnapshot::getSnapshotDate),
+                        flows.values().stream().flatMap(List::stream).map(Flow::date))
+                .min(LocalDate::compareTo).orElse(null);
+        History past = new History(snapshots, flows, accountsSince, investmentService.holdingsTimeline(),
+                cryptoService.holdingsTimeline());
 
         List<NetWorthEvolutionResponse.Point> points = new ArrayList<>();
         List<Boolean> withData = new ArrayList<>();
@@ -119,7 +134,9 @@ public class NetWorthService {
             LocalDate end = currentMonth.minusMonths(i).atEndOfMonth();
             PointWithData p = pointAt(end, allAccounts, converter, past);
             points.add(p.point());
-            withData.add(p.hasData());
+            // Con cuentas, el historico empieza cuando hay datos de ellas: un mes solo con cripto o inversiones
+            // pareceria una caida del patrimonio, cuando es que las cuentas aun no se llevaban
+            withData.add(accountsSince != null ? p.hasAccountData() : p.hasData());
         }
         NetWorthResponse now = current();
         points.add(new NetWorthEvolutionResponse.Point(today, now.accounts(), now.investments(), now.crypto(),
@@ -147,7 +164,48 @@ public class NetWorthService {
                 estimate == null ? null : money(estimate.monthlyChange()));
     }
 
-    private record PointWithData(NetWorthEvolutionResponse.Point point, boolean hasData) {
+    private record PointWithData(NetWorthEvolutionResponse.Point point, boolean hasData, boolean hasAccountData) {
+    }
+
+    /**
+     * Entrada (+) o salida (-) de dinero en una cuenta, en su moneda. createdAt sirve para saber si un movimiento
+     * del mismo dia que un saldo anotado ya estaba incluido en el (creado antes) o no (creado despues).
+     */
+    private record Flow(LocalDate date, Instant createdAt, BigDecimal amount) {
+    }
+
+    /** Movimientos y traspasos de cada cuenta, leidos una sola vez. */
+    private Map<Long, List<Flow>> flows(Map<Long, Account> accounts, CurrencyConverter converter) {
+        Map<Long, List<Flow>> flows = new HashMap<>();
+        transactionRepository.findAll().forEach(t -> {
+            Account a = t.getAccount() == null ? null : accounts.get(t.getAccount().getId());
+            if (a != null) {
+                BigDecimal amount = inCurrency(t.getAmount(), t.getCurrency(), a, t.getTransactionDate(), converter);
+                flows.computeIfAbsent(a.getId(), k -> new ArrayList<>()).add(new Flow(t.getTransactionDate(),
+                        t.getCreatedAt(), t.getType() == TransactionType.INCOME ? amount : amount.negate()));
+            }
+        });
+        transferRepository.findAll().forEach(t -> {
+            Account from = t.getFromAccount() == null ? null : accounts.get(t.getFromAccount().getId());
+            if (from != null) {
+                flows.computeIfAbsent(from.getId(), k -> new ArrayList<>()).add(new Flow(t.getTransferDate(),
+                        t.getCreatedAt(), inCurrency(t.getAmount(), t.getCurrency(), from, t.getTransferDate(), converter).negate()));
+            }
+            Account to = t.getToAccount() == null ? null : accounts.get(t.getToAccount().getId());
+            if (to != null) {
+                flows.computeIfAbsent(to.getId(), k -> new ArrayList<>()).add(new Flow(t.getTransferDate(),
+                        t.getCreatedAt(), inCurrency(t.getReceivedAmount(), t.getReceivedCurrency(), to, t.getTransferDate(), converter)));
+            }
+        });
+        return flows;
+    }
+
+    private static BigDecimal inCurrency(BigDecimal amount, String currency, Account account, LocalDate date,
+                                         CurrencyConverter converter) {
+        if (currency == null || currency.equals(account.getCurrency())) {
+            return amount;
+        }
+        return converter.convert(amount, currency, account.getCurrency(), date);
     }
 
     /** Variacion mensual estimada y dispersion (desviacion tipica de los meses) que se usa para el intervalo. */
@@ -156,19 +214,55 @@ public class NetWorthService {
 
     /** Datos ya leidos para calcular el patrimonio de meses pasados sin volver a la base de datos. */
     private record History(Map<Long, List<AccountBalanceSnapshot>> snapshotsByAccount,
+                           Map<Long, List<Flow>> flowsByAccount,
+                           LocalDate accountsSince,
                            Function<LocalDate, List<InvestmentHoldingResponse>> investments,
                            Function<LocalDate, List<CryptoHoldingResponse>> crypto) {
 
-        /** Ultimo saldo registrado de la cuenta en o antes de la fecha (los saldos van del mas antiguo al mas reciente). */
-        Optional<AccountBalanceSnapshot> lastSnapshot(Long accountId, LocalDate date) {
+        /**
+         * Saldo de la cuenta al acabar el dia indicado (en el criterio del saldo actual: lo anotado a mano mas lo que
+         * ha pasado despues). Con un saldo anotado en o antes de la fecha, ese saldo mas los movimientos posteriores
+         * hasta la fecha. Si solo hay saldos anotados despues (se fijo el saldo mas tarde y se han ido metiendo
+         * movimientos antiguos), se va hacia atras: el primero de ellos menos lo que entro y salio entre medias.
+         * Vacio antes de que haya datos de ninguna cuenta o de que se abriera la cuenta.
+         */
+        Optional<BigDecimal> balanceAt(Account account, LocalDate date) {
+            if (accountsSince == null || date.isBefore(accountsSince)
+                    || (account.getOpeningDate() != null && account.getOpeningDate().isAfter(date))) {
+                return Optional.empty();
+            }
+            List<AccountBalanceSnapshot> snapshots = snapshotsByAccount.getOrDefault(account.getId(), List.of());
             AccountBalanceSnapshot last = null;
-            for (AccountBalanceSnapshot s : snapshotsByAccount.getOrDefault(accountId, List.of())) {
+            AccountBalanceSnapshot next = null;
+            for (AccountBalanceSnapshot s : snapshots) {
                 if (s.getSnapshotDate().isAfter(date)) {
+                    next = s;
                     break;
                 }
                 last = s;
             }
-            return Optional.ofNullable(last);
+            List<Flow> flows = flowsByAccount.getOrDefault(account.getId(), List.of());
+            if (last != null) {
+                AccountBalanceSnapshot anchor = last;
+                BigDecimal after = flows.stream()
+                        .filter(f -> isAfter(f, anchor) && !f.date().isAfter(date))
+                        .map(Flow::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
+                return Optional.of(anchor.getBalance().add(account.getType().signed(after)));
+            }
+            if (next != null) {
+                AccountBalanceSnapshot anchor = next;
+                BigDecimal between = flows.stream()
+                        .filter(f -> f.date().isAfter(date) && !isAfter(f, anchor))
+                        .map(Flow::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
+                return Optional.of(anchor.getBalance().subtract(account.getType().signed(between)));
+            }
+            return Optional.empty();
+        }
+
+        /** Si el movimiento es posterior al saldo anotado (de un dia siguiente, o del mismo dia pero creado despues). */
+        private static boolean isAfter(Flow f, AccountBalanceSnapshot anchor) {
+            return f.date().isAfter(anchor.getSnapshotDate()) || (f.date().equals(anchor.getSnapshotDate())
+                    && f.createdAt() != null && anchor.getUpdatedAt() != null && !f.createdAt().isBefore(anchor.getUpdatedAt()));
         }
     }
 
@@ -177,12 +271,12 @@ public class NetWorthService {
         BigDecimal assets = BigDecimal.ZERO;
         BigDecimal debts = BigDecimal.ZERO;
         for (Account a : accounts) {
-            var snapshot = past.lastSnapshot(a.getId(), date);
-            if (snapshot.isEmpty()) {
+            var accountBalance = past.balanceAt(a, date);
+            if (accountBalance.isEmpty()) {
                 continue;
             }
             hasData = true;
-            BigDecimal balance = converter.toBase(a.ownedShare(snapshot.get().getBalance()), a.getCurrency(), date);
+            BigDecimal balance = converter.toBase(a.ownedShare(accountBalance.get()), a.getCurrency(), date);
             if (a.getType().isLiability()) {
                 debts = debts.add(balance);
             } else {
@@ -190,6 +284,7 @@ public class NetWorthService {
             }
         }
 
+        boolean hasAccountData = hasData;
         BigDecimal investments = BigDecimal.ZERO;
         for (InvestmentHoldingResponse h : past.investments().apply(date)) {
             hasData |= h.quantity().signum() != 0;
@@ -211,7 +306,7 @@ public class NetWorthService {
         crypto = round(crypto);
         debts = round(debts);
         return new PointWithData(new NetWorthEvolutionResponse.Point(date, assets, investments, crypto, debts,
-                assets.add(investments).add(crypto).subtract(debts)), hasData);
+                assets.add(investments).add(crypto).subtract(debts)), hasData, hasAccountData);
     }
 
     private Estimate estimate(List<NetWorthEvolutionResponse.Point> history, YearMonth currentMonth) {

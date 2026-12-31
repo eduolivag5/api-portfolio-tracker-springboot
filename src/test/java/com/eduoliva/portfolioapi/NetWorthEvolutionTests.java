@@ -136,8 +136,32 @@ class NetWorthEvolutionTests {
         assertThat(accounts.totalBalance()).isEqualByComparingTo("1700");
 
         // El historico tambien cuenta solo tu parte: hace un mes la conjunta tenia 2000, de los que 800 eran tuyos
+        // (mas la corriente, que sin movimientos ya tenia sus 1000)
         NetWorthEvolutionResponse evolution = netWorth.evolution(12, 0);
-        assertThat(evolution.history().getFirst().accounts()).isEqualByComparingTo("800");
+        assertThat(evolution.history().getFirst().accounts()).isEqualByComparingTo("1800");
+    }
+
+    @Test
+    void aBalanceSetLaterIsWalkedBackWithTheOlderMovements() {
+        // Saldo fijado hoy y luego se meten los movimientos del mes pasado: el patrimonio de entonces se reconstruye
+        Long checking = account("Corriente", AccountType.CHECKING, "1000");
+        transactions.create(new TransactionRequest(TransactionType.INCOME, new BigDecimal("300"), null,
+                THIS_MONTH.minusMonths(1).atDay(10), "Nómina", null, checking, null, null, null, null));
+        transactions.create(new TransactionRequest(TransactionType.EXPENSE, new BigDecimal("100"), null,
+                THIS_MONTH.minusMonths(1).atDay(12), "Compra", null, checking, null, null, null, null));
+        // Este mes, despues del ultimo mes cerrado: a fin del mes pasado aun no habia salido
+        transactions.create(new TransactionRequest(TransactionType.EXPENSE, new BigDecimal("50"), null,
+                THIS_MONTH.atDay(1), "Recibo", null, checking, null, null, null, null));
+        accounts.updateBalance(checking, new BalanceUpdateRequest(new BigDecimal("1000"), LocalDate.now(), null));
+
+        NetWorthEvolutionResponse evolution = netWorth.evolution(12, 0);
+
+        // El historico empieza en el primer mes con movimientos de las cuentas
+        assertThat(evolution.history()).hasSize(2);
+        assertThat(evolution.history().getFirst().date()).isEqualTo(THIS_MONTH.minusMonths(1).atEndOfMonth());
+        // 1000 de hoy, mas los 50 que salieron despues
+        assertThat(evolution.history().getFirst().accounts()).isEqualByComparingTo("1050");
+        assertThat(evolution.history().getLast().accounts()).isEqualByComparingTo("1000");
     }
 
     @Test

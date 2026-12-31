@@ -11,6 +11,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 
 public interface TransactionRepository extends JpaRepository<Transaction, Long>, JpaSpecificationExecutor<Transaction> {
 
@@ -53,6 +54,18 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long>,
     List<ReimbursedTotal> reimbursedAmounts();
 
     List<Transaction> findByReimbursedTransactionIdOrderByTransactionDateAscIdAsc(Long expenseId);
+
+    /** Movimientos que estan en algun grupo. */
+    List<Transaction> findByTransactionGroupIsNotNull();
+
+    List<Transaction> findByTransactionGroupId(Long groupId);
+
+    /** El movimiento mas antiguo (para saber desde cuando hay datos). */
+    Optional<Transaction> findFirstByOrderByTransactionDateAsc();
+
+    /** Candidatos a ser una repeticion ya apuntada a mano: mismo tipo e importe, en unas fechas. */
+    List<Transaction> findByTypeAndAmountAndTransactionDateBetweenAndRecurringTransactionIsNull(
+            TransactionType type, BigDecimal amount, LocalDate from, LocalDate to);
 
     /** Posibles duplicados de un pago de Cartera: mismo dia, tipo e importe. */
     List<Transaction> findByTransactionDateAndTypeAndAmount(LocalDate date, TransactionType type, BigDecimal amount);

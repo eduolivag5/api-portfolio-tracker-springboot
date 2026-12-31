@@ -20,4 +20,12 @@ public interface RecurringTransactionRepository extends JpaRepository<RecurringT
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select r from RecurringTransaction r where r.active = true and r.nextDate <= :date order by r.id")
     List<RecurringTransaction> findDueForUpdate(@Param("date") LocalDate date);
+
+    /** Los que aun no han apuntado nada y ya han empezado (con bloqueo, como findDueForUpdate). */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select r from RecurringTransaction r
+            where r.active = true and r.lastGeneratedDate is null and r.startDate <= :date order by r.id
+            """)
+    List<RecurringTransaction> findNeverGeneratedForUpdate(@Param("date") LocalDate date);
 }

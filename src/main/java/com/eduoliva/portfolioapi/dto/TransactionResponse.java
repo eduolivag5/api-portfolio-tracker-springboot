@@ -28,7 +28,9 @@ public record TransactionResponse(
         @Schema(description = "Lo que otros han devuelto de este gasto", example = "60.00") BigDecimal reimbursedAmount,
         @Schema(description = "Importe que cuenta en los totales: en un gasto, lo que queda tras las devoluciones; en una devolucion, 0", example = "20.00") BigDecimal netAmount,
         @Schema(description = "Id del recurrente que lo genero. `null` si se creo a mano") Long recurringTransactionId,
-        String notes
+        String notes,
+        @Schema(description = "Id del grupo en el que esta. `null` si no esta en ninguno") Long groupId,
+        @Schema(description = "Nombre del grupo", example = "Viaje Alemania") String groupName
 ) {
     /** @param reimbursed suma de las devoluciones vinculadas a este movimiento */
     public static TransactionResponse from(Transaction t, BigDecimal reimbursed) {
@@ -42,6 +44,8 @@ public record TransactionResponse(
                 t.getPaymentMethod(), t.getCounterparty(), expense != null ? expense.getId() : null, reimbursed,
                 expense != null ? BigDecimal.ZERO : t.getAmount().subtract(reimbursed),
                 t.getRecurringTransaction() != null ? t.getRecurringTransaction().getId() : null,
-                t.getNotes());
+                t.getNotes(),
+                t.getTransactionGroup() != null ? t.getTransactionGroup().getId() : null,
+                t.getTransactionGroup() != null ? t.getTransactionGroup().getName() : null);
     }
 }

@@ -34,14 +34,13 @@ class RecurringTransferTests {
     void recurringTransferGeneratesTransfersThatMoveMoneyWithoutDuplicates() {
         Long checking = account("Corriente", "1000");
         Long savings = account("Ahorro", "0");
-        // Empezo hace un año: solo fija el dia, no crea los traspasos pasados
+        // Empezo hace un año: solo fija el dia, no crea los traspasos pasados; el de hoy se hace al crearlo
         RecurringTransferResponse created = recurringTransfers.create(new RecurringTransferRequest(checking, savings,
                 dec("300"), "Ahorro mensual", Frequency.MONTHLY, TODAY.minusYears(1), null, null, null, null));
-        assertThat(created.nextDate()).isEqualTo(TODAY);
         assertThat(created.monthlyAmount()).isEqualByComparingTo("300");
         assertThat(created.annualAmount()).isEqualByComparingTo("3600");
 
-        assertThat(recurringTransfers.generateDue()).singleElement().satisfies(t -> {
+        assertThat(transfers.search(null, null, null)).singleElement().satisfies(t -> {
             assertThat(t.recurringTransferId()).isEqualTo(created.id());
             assertThat(t.transferDate()).isEqualTo(TODAY);
             assertThat(t.description()).isEqualTo("Ahorro mensual");
