@@ -7,11 +7,9 @@ import com.eduoliva.portfolioapi.dto.RecurringTransactionRequest;
 import com.eduoliva.portfolioapi.dto.RecurringTransferRequest;
 import com.eduoliva.portfolioapi.entity.enums.Frequency;
 import com.eduoliva.portfolioapi.dto.TransactionRequest;
-import com.eduoliva.portfolioapi.entity.Transaction;
 import com.eduoliva.portfolioapi.entity.enums.AccountType;
 import com.eduoliva.portfolioapi.entity.enums.TransactionType;
 import com.eduoliva.portfolioapi.service.AccountService;
-import com.eduoliva.portfolioapi.service.InterestService;
 import com.eduoliva.portfolioapi.service.NetWorthService;
 import com.eduoliva.portfolioapi.service.RecurringTransactionService;
 import com.eduoliva.portfolioapi.service.RecurringTransferService;
@@ -29,8 +27,7 @@ import java.time.YearMonth;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
-
-/** Intereses de fin de mes apuntados solos en las cuentas con TIN. */
+/** Evolucion y prevision del saldo de cada cuenta, con sus intereses. */
 @SpringBootTest
 @ActiveProfiles("test")
 @Transactional
@@ -41,69 +38,9 @@ class InterestTests {
 
     @Autowired AccountService accounts;
     @Autowired TransactionService transactions;
-    @Autowired InterestService interest;
     @Autowired NetWorthService netWorth;
     @Autowired RecurringTransactionService recurring;
     @Autowired RecurringTransferService recurringTransfers;
-
-    @Test
-    void theLastClosedMonthIsPostedOnceWithTheBalanceAtMonthEnd() {
-        Long id = account("Remunerada", AccountType.REMUNERATED, "1000", "2.4", TODAY.minusYears(1));
-        // Lo que entra despues de fin de mes no cuenta para los intereses de ese mes
-        income(id, "500", TODAY, "Bizum");
-
-        List<Transaction> posted = interest.postDue(TODAY);
-        List<Transaction> again = interest.postDue(TODAY);
-
-        assertThat(posted).hasSize(1);
-        assertThat(posted.getFirst().getAmount()).isEqualByComparingTo("2.00");
-        assertThat(posted.getFirst().getTransactionDate()).isEqualTo(LAST_MONTH.atEndOfMonth());
-        assertThat(posted.getFirst().getType()).isEqualTo(TransactionType.INCOME);
-        assertThat(posted.getFirst().getDescription()).startsWith("Intereses de ");
-        assertThat(again).isEmpty();
-    }
-
-    @Test
-    void missedMonthsAreCaughtUp() {
-        Long id = account("Remunerada", AccountType.REMUNERATED, "1200", "12", TODAY.minusYears(1));
-        interest.postDue(TODAY);
-
-        List<Transaction> posted = interest.postDue(TODAY.plusMonths(2));
-
-        assertThat(posted).extracting(Transaction::getTransactionDate).containsExactly(
-                YearMonth.from(TODAY).atEndOfMonth(), YearMonth.from(TODAY).plusMonths(1).atEndOfMonth());
-        // El segundo mes ya cuenta con los intereses del primero
-        assertThat(posted.get(0).getAmount()).isEqualByComparingTo("12.00");
-        assertThat(posted.get(1).getAmount()).isEqualByComparingTo("12.12");
-        assertThat(accounts.findById(id).currentBalance()).isEqualByComparingTo("1224.12");
-    }
-
-    @Test
-    void interestAlreadyRecordedByHandDebtsAndAccountsWithoutRateAreLeftAlone() {
-        Long remunerated = account("Remunerada", AccountType.REMUNERATED, "1000", "2", TODAY.minusYears(1));
-        income(remunerated, "1.50", LAST_MONTH.atDay(28), "Intereses cuenta");
-        account("Préstamo", AccountType.LOAN, "5000", "6", TODAY.minusYears(1));
-        account("Corriente", AccountType.CHECKING, "3000", null, TODAY.minusYears(1));
-        account("Sin saldo", AccountType.REMUNERATED, "0", "3", TODAY.minusYears(1));
-
-        assertThat(interest.postDue(TODAY)).isEmpty();
-    }
-
-    @Test
-    void anAccountOpenedThatMonthOnlyEarnsTheDaysItWasOpen() {
-        LocalDate opened = LAST_MONTH.atDay(10);
-        account("Nueva", AccountType.REMUNERATED, "3100", "12", opened);
-        // Abierta despues de fin de mes: nada
-        account("Futura", AccountType.REMUNERATED, "3100", "12", TODAY.plusDays(1));
-
-        List<Transaction> posted = interest.postDue(TODAY);
-
-        int days = LAST_MONTH.lengthOfMonth() - 10 + 1;
-        BigDecimal expected = new BigDecimal("31").multiply(BigDecimal.valueOf(days))
-                .divide(BigDecimal.valueOf(LAST_MONTH.lengthOfMonth()), 2, RoundingMode.HALF_UP);
-        assertThat(posted).hasSize(1);
-        assertThat(posted.getFirst().getAmount()).isEqualByComparingTo(expected);
-    }
 
     @Test
     void theAccountChartShowsItsBalanceInterestAndAForecastWithCompoundInterest() {
@@ -161,15 +98,10 @@ class InterestTests {
                 new BigDecimal("12"), null, null, TODAY.minusYears(1), TODAY.plusYears(2), null, null, null)).id();
         Long remunerated = account("Remunerada", AccountType.REMUNERATED, "1200", "12", TODAY.minusYears(1));
 
-        interest.postDue(TODAY);
-        List<Transaction> posted = interest.postDue(TODAY.plusMonths(2));
-
-        // Sin capital inicial indicado, el del deposito es su saldo menos los intereses ya cobrados: siempre 1200
-        assertThat(posted).filteredOn(t -> t.getAccount().getId().equals(deposit)).extracting(Transaction::getAmount)
-                .usingElementComparator(BigDecimal::compareTo).containsExactly(new BigDecimal("12.00"), new BigDecimal("12.00"));
-        assertThat(posted).filteredOn(t -> t.getAccount().getId().equals(remunerated)).extracting(Transaction::getAmount)
-                .usingElementComparator(BigDecimal::compareTo).containsExactly(new BigDecimal("12.00"), new BigDecimal("12.12"));
-        assertThat(posted.getFirst().getNotes()).contains("interés");
+        AccountEvolutionResponse compound = netWorth.accountEvolution(remunerated, 12, 12);
+        // Compuesto: 12,00 el primer mes y 12,12 el segundo (los 12 del primero tambien generan)
+        assertThat(compound.forecast().get(0).interest()).isEqualByComparingTo("12.00");
+        assertThat(compound.forecast().get(1).interest()).isEqualByComparingTo("12.12");
 
         AccountEvolutionResponse evolution = netWorth.accountEvolution(deposit, 12, 12);
         assertThat(evolution.forecast()).allSatisfy(p -> assertThat(p.interest()).isEqualByComparingTo("12.00"));

@@ -6,10 +6,7 @@ import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-/**
- * Genera los movimientos recurrentes, los traspasos fijos, los intereses de fin de mes y las inversiones recurrentes
- * vencidos al arrancar y cada noche.
- */
+/** Genera los movimientos recurrentes, los traspasos fijos y las inversiones recurrentes vencidos al arrancar y cada noche. */
 @Component
 @RequiredArgsConstructor
 public class RecurringTransactionScheduler {
@@ -17,14 +14,12 @@ public class RecurringTransactionScheduler {
     private final RecurringTransactionService recurringService;
     private final RecurringTransferService transferService;
     private final RecurringInvestmentService investmentService;
-    private final InterestService interestService;
 
     @EventListener(ApplicationReadyEvent.class)
     @Scheduled(cron = "0 5 0 * * *")
     public void generateDue() {
         recurringService.generateDue();
         transferService.generateDue();
-        interestService.postDue();
         try {
             investmentService.generateDue();
         } catch (Exception e) {

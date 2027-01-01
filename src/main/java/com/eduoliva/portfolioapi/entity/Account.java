@@ -73,10 +73,6 @@ public class Account extends BaseEntity {
     @Column(length = 500)
     private String notes;
 
-    /** Ultimo mes (dia 1) cuyos intereses ya se apuntaron solos, o se vio que estaban apuntados a mano. */
-    @Column(name = "last_interest_month")
-    private LocalDate lastInterestMonth;
-
     /**
      * Parte de la cuenta que es tuya, en % (ej. 50 en una cuenta compartida a medias). Solo esa parte cuenta en el
      * patrimonio y en los totales. Null = 100%. 0 = cuenta de otra persona (solo para registrar sus traspasos).

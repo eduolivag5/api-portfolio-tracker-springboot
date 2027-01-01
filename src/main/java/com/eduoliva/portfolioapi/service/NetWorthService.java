@@ -184,7 +184,7 @@ public class NetWorthService {
      * <p>
      * Prevision: cada mes entra lo habitual (la mediana de lo que entro sin contar intereses en los ultimos
      * {@value #SAVINGS_MONTHS} meses completos; este mes, solo la parte de los dias que quedan) y, si la cuenta da
-     * intereses, a fin de mes se suman saldo x TIN / 12, como los apunta {@link InterestService}: interes compuesto (los
+     * intereses, a fin de mes se suman saldo x TIN / 12 ({@link InterestService}): interes compuesto (los
      * intereses de un mes tambien generan intereses los siguientes), salvo en los depositos, que dan interes simple
      * sobre su capital. Un deposito deja de generar despues de su vencimiento.
      */
