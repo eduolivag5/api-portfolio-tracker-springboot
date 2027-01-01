@@ -2,13 +2,20 @@ package com.eduoliva.portfolioapi;
 
 import com.eduoliva.portfolioapi.dto.AccountRequest;
 import com.eduoliva.portfolioapi.dto.BalanceUpdateRequest;
+import com.eduoliva.portfolioapi.dto.CategoryRequest;
 import com.eduoliva.portfolioapi.dto.NetWorthEvolutionResponse;
+import com.eduoliva.portfolioapi.dto.PlannedMovementRequest;
+import com.eduoliva.portfolioapi.dto.PlannedMovementResponse;
 import com.eduoliva.portfolioapi.dto.TransactionRequest;
 import com.eduoliva.portfolioapi.dto.TransferRequest;
+import com.eduoliva.portfolioapi.exception.BusinessException;
 import com.eduoliva.portfolioapi.entity.enums.AccountType;
+import com.eduoliva.portfolioapi.entity.enums.PlanFrequency;
 import com.eduoliva.portfolioapi.entity.enums.TransactionType;
 import com.eduoliva.portfolioapi.service.AccountService;
+import com.eduoliva.portfolioapi.service.CategoryService;
 import com.eduoliva.portfolioapi.service.NetWorthService;
+import com.eduoliva.portfolioapi.service.PlannedMovementService;
 import com.eduoliva.portfolioapi.service.TransactionService;
 import com.eduoliva.portfolioapi.service.TransferService;
 import org.junit.jupiter.api.Test;
@@ -22,6 +29,7 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** Evolucion del patrimonio y su prevision. */
 @SpringBootTest
@@ -36,6 +44,8 @@ class NetWorthEvolutionTests {
     @Autowired TransactionService transactions;
     @Autowired NetWorthService netWorth;
     @Autowired TransferService transfers;
+    @Autowired PlannedMovementService planned;
+    @Autowired CategoryService categories;
 
     @Test
     void withoutDataThereIsNoHistoryNorForecast() {
@@ -77,6 +87,74 @@ class NetWorthEvolutionTests {
         assertThat(first.low()).isEqualByComparingTo("1100");
         assertThat(first.high()).isEqualByComparingTo("1100");
         assertThat(evolution.forecast().getLast().netWorth()).isEqualByComparingTo("3300");
+    }
+
+    @Test
+    void plannedMovementsCountInTheForecast() {
+        Long checking = account("Corriente", AccountType.CHECKING, "900");
+        balance(checking, "300", 3);
+        balance(checking, "500", 2);
+        balance(checking, "700", 1);
+        // Del mes actual y sin hacer: sale antes del primer punto
+        plan("Seguro", "100", PlanFrequency.ONCE, THIS_MONTH, null, false);
+        plan("Ordenador", "300", PlanFrequency.ONCE, THIS_MONTH.plusMonths(3), null, false);
+        // Pasado o ya hecho: no cuentan
+        plan("Cena", "999", PlanFrequency.ONCE, THIS_MONTH.minusMonths(1), null, false);
+        plan("Viaje", "999", PlanFrequency.ONCE, THIS_MONTH.plusMonths(2), null, true);
+        // Mensual: el mes actual no cuenta (ya esta en el saldo de hoy), si los dos siguientes
+        plan("Suministros", "50", PlanFrequency.MONTHLY, THIS_MONTH, THIS_MONTH.plusMonths(2), false);
+        // Los ingresos suman, y de lo compartido solo tu parte (400 de 800)
+        planned.create(new PlannedMovementRequest(TransactionType.INCOME, "Paga extra", new BigDecimal("800"), new BigDecimal("50"), null,
+                PlanFrequency.ONCE, THIS_MONTH.plusMonths(2), null, null, false, null));
+
+        NetWorthEvolutionResponse evolution = netWorth.evolution(12, 12);
+
+        // La tendencia (+200 al mes) no cambia: lo planificado se suma aparte (gastos en negativo)
+        assertThat(evolution.monthlyChange()).isEqualByComparingTo("200");
+        assertThat(evolution.forecast()).extracting(NetWorthEvolutionResponse.ForecastPoint::planned)
+                .usingElementComparator(BigDecimal::compareTo)
+                .startsWith(new BigDecimal("-150"), new BigDecimal("200"), new BigDecimal("-100"), new BigDecimal("-100"));
+        assertThat(evolution.forecast().get(0).netWorth()).isEqualByComparingTo("950");
+        assertThat(evolution.forecast().get(0).low()).isEqualByComparingTo("950");
+        assertThat(evolution.forecast().get(1).netWorth()).isEqualByComparingTo("1500");
+        assertThat(evolution.forecast().get(2).netWorth()).isEqualByComparingTo("1400");
+        assertThat(evolution.forecast().getLast().netWorth()).isEqualByComparingTo("3200");
+        assertThat(evolution.forecast().getLast().planned()).isEqualByComparingTo("-100");
+    }
+
+    @Test
+    void plannedMovementsAreListedByYear() {
+        plan("Ordenador", "1000", PlanFrequency.ONCE, YearMonth.of(2027, 3), null, false);
+        plan("Viaje a Italia", "800", PlanFrequency.ONCE, YearMonth.of(2028, 7), null, false);
+        PlannedMovementResponse supplies = plan("Suministros", "200", PlanFrequency.MONTHLY, YearMonth.of(2026, 10), null, false);
+
+        assertThat(planned.findAll(2027)).extracting(PlannedMovementResponse::name).containsExactly("Suministros", "Ordenador");
+        assertThat(planned.findAll(2028)).extracting(PlannedMovementResponse::name).containsExactly("Suministros", "Viaje a Italia");
+        assertThat(supplies.currency()).isEqualTo("EUR");
+        assertThat(supplies.endMonth()).isNull();
+        assertThat(supplies.type()).isEqualTo(TransactionType.EXPENSE);
+        assertThat(supplies.sharePercent()).isNull();
+        assertThat(supplies.ownedAmount()).isEqualByComparingTo("200");
+        PlannedMovementResponse shared = planned.create(new PlannedMovementRequest(TransactionType.EXPENSE, "Viaje", new BigDecimal("800"),
+                new BigDecimal("50"), null, PlanFrequency.ONCE, YearMonth.of(2027, 8), null, null, false, null));
+        assertThat(shared.ownedAmount()).isEqualByComparingTo("400");
+        // 100 % es lo mismo que no compartido
+        assertThat(planned.update(shared.id(), new PlannedMovementRequest(TransactionType.EXPENSE, "Viaje", new BigDecimal("800"),
+                new BigDecimal("100"), null, PlanFrequency.ONCE, YearMonth.of(2027, 8), null, null, false, null)).sharePercent()).isNull();
+        // La categoria tiene que ser del mismo tipo
+        Long salary = categories.create(new CategoryRequest("Nómina extra", TransactionType.INCOME, null, null)).id();
+        assertThatThrownBy(() -> planned.create(new PlannedMovementRequest(TransactionType.EXPENSE, "Mal", BigDecimal.TEN, null, null,
+                PlanFrequency.ONCE, YearMonth.of(2027, 5), null, salary, false, null))).isInstanceOf(BusinessException.class);
+        assertThat(planned.create(new PlannedMovementRequest(TransactionType.INCOME, "Paga", BigDecimal.TEN, null, null,
+                PlanFrequency.ONCE, YearMonth.of(2027, 6), null, salary, false, null)).categoryName()).isEqualTo("Nómina extra");
+        assertThatThrownBy(() -> plan("Mal", "10", PlanFrequency.MONTHLY, YearMonth.of(2027, 5), YearMonth.of(2027, 1), false))
+                .isInstanceOf(BusinessException.class);
+    }
+
+    private PlannedMovementResponse plan(String name, String amount, PlanFrequency frequency, YearMonth start,
+                                        YearMonth end, boolean done) {
+        return planned.create(new PlannedMovementRequest(TransactionType.EXPENSE, name, new BigDecimal(amount), null, null, frequency, start, end,
+                null, done, null));
     }
 
     @Test
@@ -143,8 +221,10 @@ class NetWorthEvolutionTests {
 
     @Test
     void aBalanceSetLaterIsWalkedBackWithTheOlderMovements() {
-        // Saldo fijado hoy y luego se meten los movimientos del mes pasado: el patrimonio de entonces se reconstruye
-        Long checking = account("Corriente", AccountType.CHECKING, "1000");
+        // Saldo fijado hoy y luego se meten los movimientos del mes pasado: el patrimonio de entonces se reconstruye.
+        // La cuenta se abre a 0 para que el saldo de 1000 se fije despues de los movimientos (si no, el dia 1 el
+        // recibo seria posterior al saldo de apertura de hoy)
+        Long checking = account("Corriente", AccountType.CHECKING, "0");
         transactions.create(new TransactionRequest(TransactionType.INCOME, new BigDecimal("300"), null,
                 THIS_MONTH.minusMonths(1).atDay(10), "Nómina", null, checking, null, null, null, null));
         transactions.create(new TransactionRequest(TransactionType.EXPENSE, new BigDecimal("100"), null,

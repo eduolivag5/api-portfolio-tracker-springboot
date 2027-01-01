@@ -38,6 +38,7 @@ public class OpenApiConfig {
     public static final String TAG_SYNC = "Sincronizacion";
     public static final String TAG_WALLET = "Cartera (Apple Pay)";
     public static final String TAG_GROUPS = "Grupos de movimientos";
+    public static final String TAG_PLANNING = "Planificacion";
 
     @Bean
     public OpenAPI portfolioOpenApi() {
@@ -81,6 +82,7 @@ public class OpenApiConfig {
                         new Tag().name(TAG_CRYPTO_TRANSACTIONS).description("Compras, ventas, transferencias y recompensas de criptomonedas"),
                         new Tag().name(TAG_SYNC).description("Saber si los datos han cambiado sin volver a descargarlos"),
                         new Tag().name(TAG_WALLET).description("Pagos con Apple Pay apuntados desde Atajos del iPhone"),
-                        new Tag().name(TAG_GROUPS).description("Movimientos agrupados a mano (un viaje, una boda...) para saber cuanto suman")));
+                        new Tag().name(TAG_GROUPS).description("Movimientos agrupados a mano (un viaje, una boda...) para saber cuanto suman"),
+                        new Tag().name(TAG_PLANNING).description("Ingresos y gastos previstos (una compra, un viaje, suministros cada mes, una paga extra) que cuentan en la prevision del patrimonio")));
     }
 }

@@ -49,6 +49,7 @@ public class NetWorthService {
     private final TransactionTotals totals;
     private final TransactionRepository transactionRepository;
     private final TransferRepository transferRepository;
+    private final PlannedMovementService plannedMovementService;
 
     public NetWorthResponse current() {
         LocalDate today = LocalDate.now();
@@ -151,11 +152,13 @@ public class NetWorthService {
         List<NetWorthEvolutionResponse.ForecastPoint> forecast = new ArrayList<>();
         if (estimate != null && !history.isEmpty()) {
             double last = history.getLast().netWorth().doubleValue();
+            // Lo planificado se suma aparte de la tendencia: ingresos y gastos que el historico no conoce
+            double[] planned = plannedMovementService.cumulativeNet(currentMonth, forecastMonths);
             for (int k = 1; k <= forecastMonths; k++) {
-                double value = last + estimate.monthlyChange() * k;
+                double value = last + estimate.monthlyChange() * k + planned[k - 1];
                 double half = Z_80 * estimate.spread() * Math.sqrt(k);
                 forecast.add(new NetWorthEvolutionResponse.ForecastPoint(currentMonth.plusMonths(k).atEndOfMonth(),
-                        money(value), money(value - half), money(value + half)));
+                        money(value), money(value - half), money(value + half), money(planned[k - 1])));
             }
         }
 

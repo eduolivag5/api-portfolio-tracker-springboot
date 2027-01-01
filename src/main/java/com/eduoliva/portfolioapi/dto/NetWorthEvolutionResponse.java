@@ -36,7 +36,8 @@ public record NetWorthEvolutionResponse(
             LocalDate date,
             @Schema(description = "Valor previsto", example = "21500.00") BigDecimal netWorth,
             @Schema(description = "Limite inferior del intervalo", example = "20800.00") BigDecimal low,
-            @Schema(description = "Limite superior del intervalo", example = "22200.00") BigDecimal high
+            @Schema(description = "Limite superior del intervalo", example = "22200.00") BigDecimal high,
+            @Schema(description = "Ingresos menos gastos planificados acumulados hasta esa fecha, ya sumados al valor previsto (negativo si se planifica gastar mas de lo que entra)", example = "-1200.00") BigDecimal planned
     ) {
     }
 }
