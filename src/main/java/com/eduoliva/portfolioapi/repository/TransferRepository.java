@@ -21,4 +21,7 @@ public interface TransferRepository extends JpaRepository<Transfer, Long>, JpaSp
     List<Transfer> findAfterBalance(@Param("accountId") Long accountId,
                                     @Param("date") LocalDate date,
                                     @Param("since") Instant since);
+
+    /** Traspasos generados por un traspaso fijo entre dos fechas. */
+    List<Transfer> findByRecurringTransferIsNotNullAndTransferDateBetween(LocalDate from, LocalDate to);
 }

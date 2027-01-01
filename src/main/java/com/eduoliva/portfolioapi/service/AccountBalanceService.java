@@ -18,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Objects;
 import java.util.stream.Stream;
@@ -80,6 +81,29 @@ public class AccountBalanceService {
         if (account.getCurrentBalance() == null || account.getCurrentBalance().compareTo(balance) != 0) {
             account.setCurrentBalance(balance);
         }
+    }
+
+    /**
+     * Saldo que tenia la cuenta al terminar un dia: el actual menos lo que ha entrado y salido despues
+     * (en las deudas, lo que se debia).
+     */
+    @Transactional(readOnly = true)
+    public BigDecimal balanceAt(Account account, LocalDate date) {
+        Instant never = Instant.parse("9999-12-31T00:00:00Z"); // Solo cuentan los de dias posteriores
+        BigDecimal flow = BigDecimal.ZERO;
+        for (Transaction t : transactionRepository.findAfterBalance(account.getId(), date, never)) {
+            BigDecimal amount = inAccountCurrency(t.getAmount(), t.getCurrency(), account, t.getTransactionDate());
+            flow = t.getType() == TransactionType.INCOME ? flow.add(amount) : flow.subtract(amount);
+        }
+        for (Transfer t : transferRepository.findAfterBalance(account.getId(), date, never)) {
+            if (isAccount(t.getFromAccount(), account)) {
+                flow = flow.subtract(inAccountCurrency(t.getAmount(), t.getCurrency(), account, t.getTransferDate()));
+            }
+            if (isAccount(t.getToAccount(), account)) {
+                flow = flow.add(inAccountCurrency(t.getReceivedAmount(), t.getReceivedCurrency(), account, t.getTransferDate()));
+            }
+        }
+        return account.getCurrentBalance().subtract(account.getType().signed(flow)).setScale(2, RoundingMode.HALF_UP);
     }
 
     /** Al arrancar se ponen al dia todas las cuentas, por si hay movimientos anteriores a esta funcion. */

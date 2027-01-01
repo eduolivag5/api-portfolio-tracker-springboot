@@ -73,6 +73,9 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long>,
     /** Ultimos movimientos de un tipo con categoria, del mas reciente al mas antiguo (para deducir la categoria de un comercio). */
     List<Transaction> findTop300ByTypeAndCategoryIsNotNullOrderByTransactionDateDescIdDesc(TransactionType type);
 
+    /** Movimientos de un tipo en una cuenta entre dos fechas (ej. para ver si un mes ya tiene sus intereses). */
+    List<Transaction> findByAccountIdAndTypeAndTransactionDateBetween(Long accountId, TransactionType type, LocalDate from, LocalDate to);
+
     /** Movimientos de una cuenta posteriores a un saldo anotado: de dias siguientes, o del mismo dia pero creados despues. */
     @Query("""
             select t from Transaction t

@@ -1,14 +1,22 @@
 package com.eduoliva.portfolioapi.service;
 
+import com.eduoliva.portfolioapi.dto.AccountEvolutionResponse;
 import com.eduoliva.portfolioapi.dto.CryptoHoldingResponse;
 import com.eduoliva.portfolioapi.dto.InvestmentHoldingResponse;
 import com.eduoliva.portfolioapi.dto.NetWorthEvolutionResponse;
 import com.eduoliva.portfolioapi.dto.NetWorthResponse;
 import com.eduoliva.portfolioapi.entity.Account;
 import com.eduoliva.portfolioapi.entity.AccountBalanceSnapshot;
+import com.eduoliva.portfolioapi.entity.RecurringTransaction;
+import com.eduoliva.portfolioapi.entity.RecurringTransfer;
+import com.eduoliva.portfolioapi.entity.Transaction;
+import com.eduoliva.portfolioapi.entity.Transfer;
+import com.eduoliva.portfolioapi.exception.ResourceNotFoundException;
 import com.eduoliva.portfolioapi.entity.enums.TransactionType;
 import com.eduoliva.portfolioapi.repository.AccountBalanceSnapshotRepository;
 import com.eduoliva.portfolioapi.repository.AccountRepository;
+import com.eduoliva.portfolioapi.repository.RecurringTransactionRepository;
+import com.eduoliva.portfolioapi.repository.RecurringTransferRepository;
 import com.eduoliva.portfolioapi.repository.TransactionRepository;
 import com.eduoliva.portfolioapi.repository.TransferRepository;
 import lombok.RequiredArgsConstructor;
@@ -50,6 +58,9 @@ public class NetWorthService {
     private final TransactionRepository transactionRepository;
     private final TransferRepository transferRepository;
     private final PlannedMovementService plannedMovementService;
+    private final InterestService interestService;
+    private final RecurringTransactionRepository recurringTransactionRepository;
+    private final RecurringTransferRepository recurringTransferRepository;
 
     public NetWorthResponse current() {
         LocalDate today = LocalDate.now();
@@ -165,6 +176,170 @@ public class NetWorthService {
         return new NetWorthEvolutionResponse(exchangeRateService.getBaseCurrency(), List.copyOf(history), forecast,
                 estimate == null ? "NONE" : estimate.method(),
                 estimate == null ? null : money(estimate.monthlyChange()));
+    }
+
+    /**
+     * Saldo de una cuenta a fin de cada uno de los ultimos {@code months} meses (el ultimo punto es hoy), con los
+     * intereses cobrados cada mes, y prevision hasta fin del mes dentro de {@code forecastMonths} meses.
+     * <p>
+     * Prevision: cada mes entra lo habitual (la mediana de lo que entro sin contar intereses en los ultimos
+     * {@value #SAVINGS_MONTHS} meses completos; este mes, solo la parte de los dias que quedan) y, si la cuenta da
+     * intereses, a fin de mes se suman saldo x TIN / 12, como los apunta {@link InterestService}: interes compuesto (los
+     * intereses de un mes tambien generan intereses los siguientes), salvo en los depositos, que dan interes simple
+     * sobre su capital. Un deposito deja de generar despues de su vencimiento.
+     */
+    public AccountEvolutionResponse accountEvolution(Long accountId, int months, int forecastMonths) {
+        return accountEvolution(accountId, months, forecastMonths, false);
+    }
+
+    /**
+     * Igual, y con {@code net} los intereses previstos son netos: se descuenta la retencion de Hacienda
+     * ({@link InterestService#SAVINGS_WITHHOLDING}) y lo que se reinvierte es lo neto, como cuando el banco la retiene.
+     */
+    @Transactional(readOnly = true)
+    public AccountEvolutionResponse accountEvolution(Long accountId, int months, int forecastMonths, boolean net) {
+        Account account = accountRepository.findById(accountId)
+                .orElseThrow(() -> new ResourceNotFoundException("Cuenta", accountId));
+        LocalDate today = LocalDate.now();
+        YearMonth currentMonth = YearMonth.from(today);
+        CurrencyConverter converter = exchangeRateService.converter();
+        List<AccountBalanceSnapshot> snapshots = snapshotRepository.findByAccountIdOrderBySnapshotDateAsc(accountId);
+        Map<Long, List<Flow>> flows = flows(Map.of(accountId, account), converter);
+        LocalDate since = Stream.concat(snapshots.stream().map(AccountBalanceSnapshot::getSnapshotDate),
+                        flows.getOrDefault(accountId, List.of()).stream().map(Flow::date))
+                .min(LocalDate::compareTo).orElse(null);
+        History past = new History(Map.of(accountId, snapshots), flows, since, d -> List.of(), d -> List.of());
+
+        // Intereses cobrados por mes (apuntados solos o a mano) y lo que movieron los recurrentes y traspasos fijos
+        Map<YearMonth, BigDecimal> interestByMonth = new HashMap<>();
+        Map<YearMonth, BigDecimal> recurringByMonth = new HashMap<>();
+        LocalDate from = currentMonth.minusMonths(months).atDay(1);
+        LocalDate to = currentMonth.atEndOfMonth();
+        for (TransactionType type : TransactionType.values()) {
+            for (Transaction t : transactionRepository.findByAccountIdAndTypeAndTransactionDateBetween(accountId, type, from, to)) {
+                BigDecimal amount = inCurrency(t.getAmount(), t.getCurrency(), account, t.getTransactionDate(), converter);
+                YearMonth month = YearMonth.from(t.getTransactionDate());
+                if (InterestService.isInterest(t)) {
+                    interestByMonth.merge(month, amount, BigDecimal::add);
+                } else if (t.getRecurringTransaction() != null) {
+                    BigDecimal flow = type == TransactionType.INCOME ? amount : amount.negate();
+                    recurringByMonth.merge(month, account.getType().signed(flow), BigDecimal::add);
+                }
+            }
+        }
+        for (Transfer t : transferRepository.findByRecurringTransferIsNotNullAndTransferDateBetween(from, to)) {
+            BigDecimal flow = BigDecimal.ZERO;
+            if (t.getFromAccount() != null && t.getFromAccount().getId().equals(accountId)) {
+                flow = flow.subtract(inCurrency(t.getAmount(), t.getCurrency(), account, t.getTransferDate(), converter));
+            }
+            if (t.getToAccount() != null && t.getToAccount().getId().equals(accountId)) {
+                flow = flow.add(inCurrency(t.getReceivedAmount(), t.getReceivedCurrency(), account, t.getTransferDate(), converter));
+            }
+            if (flow.signum() != 0) {
+                recurringByMonth.merge(YearMonth.from(t.getTransferDate()), account.getType().signed(flow), BigDecimal::add);
+            }
+        }
+
+        List<AccountEvolutionResponse.Point> history = new ArrayList<>();
+        for (int i = months - 1; i >= 0; i--) {
+            YearMonth month = currentMonth.minusMonths(i);
+            LocalDate date = i == 0 ? today : month.atEndOfMonth();
+            Optional<BigDecimal> balance = i == 0 ? Optional.of(account.getCurrentBalance()) : past.balanceAt(account, date);
+            if (balance.isEmpty()) {
+                continue; // Antes de que hubiera datos de la cuenta
+            }
+            history.add(new AccountEvolutionResponse.Point(date, round(balance.get()),
+                    round(interestByMonth.getOrDefault(month, BigDecimal.ZERO)),
+                    round(recurringByMonth.getOrDefault(month, BigDecimal.ZERO))));
+        }
+
+        // Lo habitual al mes sin intereses ni recurrentes (estos se suman aparte, con sus fechas): cambio del saldo de
+        // cada mes completo menos sus intereses y lo que movieron los recurrentes
+        List<Double> changes = new ArrayList<>();
+        for (int i = 1; i < history.size() - 1; i++) {
+            AccountEvolutionResponse.Point p = history.get(i);
+            changes.add(p.balance().subtract(history.get(i - 1).balance()).subtract(p.interest()).subtract(p.recurring()).doubleValue());
+        }
+        Map<YearMonth, Double> scheduled = scheduledRecurring(account, currentMonth, currentMonth.plusMonths(forecastMonths), converter);
+        double forecastRecurring = 0;
+        List<Double> recent = changes.subList(Math.max(0, changes.size() - SAVINGS_MONTHS), changes.size());
+        // Con menos de 3 meses completos no se estima: un ingreso suelto (el dinero con el que se abrio la cuenta, un
+        // traspaso extraordinario, un saldo registrado) pareceria lo normal y se repetiria todos los meses
+        double contribution = recent.size() < MIN_TREND_POINTS ? 0 : median(recent.stream().mapToDouble(Double::doubleValue).toArray());
+
+        boolean earns = InterestService.earnsInterest(account);
+        double monthlyRate = earns ? account.getAnnualInterestRate().doubleValue() / 1200 : 0;
+        double balance = account.getCurrentBalance().doubleValue();
+        double withoutInterest = balance;
+        // Depositos: interes simple sobre el capital, que solo cambia con lo que entra o sale (no con los intereses)
+        boolean simple = earns && InterestService.isSimpleInterest(account);
+        double principal = simple ? interestService.depositPrincipal(account, today).doubleValue() : 0;
+        double forecastInterest = 0;
+        List<AccountEvolutionResponse.ForecastPoint> forecast = new ArrayList<>();
+        for (int k = 0; k <= forecastMonths; k++) {
+            YearMonth month = currentMonth.plusMonths(k);
+            double recurring = scheduled.getOrDefault(month, 0.0);
+            forecastRecurring += recurring;
+            double other = k == 0
+                    ? contribution * (month.lengthOfMonth() - today.getDayOfMonth()) / month.lengthOfMonth()
+                    : contribution;
+            double entering = recurring + other;
+            balance += entering;
+            withoutInterest += entering;
+            principal += entering;
+            if (account.getType().isLiability()) {
+                balance = Math.max(0, balance); // Una deuda no baja de 0
+                withoutInterest = Math.max(0, withoutInterest);
+            }
+            boolean matured = account.getMaturityDate() != null && account.getMaturityDate().isBefore(month.atDay(1));
+            // Compuesto: sobre el saldo, que ya lleva los intereses de los meses anteriores
+            double base = simple ? principal : balance;
+            double gross = earns && !matured && base > 0 ? base * monthlyRate : 0;
+            double interest = Math.round(gross * (net ? 1 - InterestService.SAVINGS_WITHHOLDING : 1) * 100) / 100.0;
+            balance += interest;
+            forecastInterest += interest;
+            forecast.add(new AccountEvolutionResponse.ForecastPoint(month.atEndOfMonth(), money(balance), money(interest),
+                    money(recurring), money(other), money(withoutInterest)));
+        }
+
+        BigDecimal received = history.stream().map(AccountEvolutionResponse.Point::interest).reduce(BigDecimal.ZERO, BigDecimal::add);
+        return new AccountEvolutionResponse(accountId, account.getCurrency(), earns ? account.getAnnualInterestRate() : null,
+                money(contribution), recent.size() < MIN_TREND_POINTS ? 0 : recent.size(), money(forecastRecurring), round(received), money(forecastInterest), history, forecast);
+    }
+
+    /**
+     * Efecto en el saldo de la cuenta de los recurrentes activos y traspasos fijos que aun no se han apuntado, por mes,
+     * desde su proxima fecha hasta fin del ultimo mes. Las inversiones recurrentes no tienen cuenta: no cuentan.
+     */
+    private Map<YearMonth, Double> scheduledRecurring(Account account, YearMonth first, YearMonth last, CurrencyConverter converter) {
+        Map<YearMonth, Double> byMonth = new HashMap<>();
+        LocalDate end = last.atEndOfMonth();
+        LocalDate today = LocalDate.now();
+        for (RecurringTransaction r : recurringTransactionRepository.findByActiveTrueAndNextDateNotNull()) {
+            if (r.getAccount() == null || !r.getAccount().getId().equals(account.getId())) {
+                continue;
+            }
+            for (LocalDate d = r.getNextDate(); d != null && !d.isAfter(end); d = r.occurrenceOnOrAfter(d.plusDays(1))) {
+                BigDecimal amount = inCurrency(r.getAmount(), r.getCurrency(), account, today, converter);
+                BigDecimal flow = r.getType() == TransactionType.INCOME ? amount : amount.negate();
+                byMonth.merge(YearMonth.from(d), account.getType().signed(flow).doubleValue(), Double::sum);
+            }
+        }
+        for (RecurringTransfer r : recurringTransferRepository.findByActiveTrueAndNextDateNotNull()) {
+            boolean out = r.getFromAccount() != null && r.getFromAccount().getId().equals(account.getId());
+            boolean in = r.getToAccount() != null && r.getToAccount().getId().equals(account.getId());
+            if (out == in) {
+                continue; // No es de esta cuenta (o va y vuelve a ella)
+            }
+            // El importe va en la moneda de la cuenta de origen
+            String currency = r.getFromAccount() != null ? r.getFromAccount().getCurrency() : account.getCurrency();
+            for (LocalDate d = r.getNextDate(); d != null && !d.isAfter(end); d = r.occurrenceOnOrAfter(d.plusDays(1))) {
+                BigDecimal amount = inCurrency(r.getAmount(), currency, account, today, converter);
+                byMonth.merge(YearMonth.from(d), account.getType().signed(out ? amount.negate() : amount).doubleValue(), Double::sum);
+            }
+        }
+        byMonth.keySet().removeIf(m -> m.isBefore(first));
+        return byMonth;
     }
 
     private record PointWithData(NetWorthEvolutionResponse.Point point, boolean hasData, boolean hasAccountData) {

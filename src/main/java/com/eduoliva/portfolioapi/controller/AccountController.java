@@ -2,6 +2,7 @@ package com.eduoliva.portfolioapi.controller;
 
 import com.eduoliva.portfolioapi.config.ApiErrors;
 import com.eduoliva.portfolioapi.config.OpenApiConfig;
+import com.eduoliva.portfolioapi.dto.AccountEvolutionResponse;
 import com.eduoliva.portfolioapi.dto.AccountRequest;
 import com.eduoliva.portfolioapi.dto.AccountResponse;
 import com.eduoliva.portfolioapi.dto.AmortizationResponse;
@@ -9,6 +10,7 @@ import com.eduoliva.portfolioapi.dto.BalanceSnapshotResponse;
 import com.eduoliva.portfolioapi.dto.BalanceUpdateRequest;
 import com.eduoliva.portfolioapi.dto.InterestEstimateResponse;
 import com.eduoliva.portfolioapi.service.AccountService;
+import com.eduoliva.portfolioapi.service.NetWorthService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -16,6 +18,8 @@ import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
@@ -42,6 +46,7 @@ import java.util.Map;
 public class AccountController {
 
     private final AccountService accountService;
+    private final NetWorthService netWorthService;
 
     @Operation(summary = "Listar cuentas", description = "Devuelve las cuentas ordenadas por nombre.")
     @GetMapping
@@ -66,6 +71,18 @@ public class AccountController {
     @GetMapping("/{id}")
     public AccountResponse findById(@Parameter(description = "Id de la cuenta") @PathVariable Long id) {
         return accountService.findById(id);
+    }
+
+    @Operation(summary = "Evolucion del saldo de una cuenta",
+            description = "Saldo a fin de cada mes (el ultimo punto es hoy) con los intereses cobrados, y prevision hasta fin del mes dentro de `forecastMonths` meses con lo que entra habitualmente y los intereses que generara.")
+    @ApiResponse(responseCode = "200", description = "OK")
+    @ApiErrors.NotFound
+    @GetMapping("/{id}/evolution")
+    public AccountEvolutionResponse evolution(@Parameter(description = "Id de la cuenta") @PathVariable Long id,
+                                              @Parameter(description = "Meses de historico, incluido el actual") @RequestParam(defaultValue = "12") @Min(1) @Max(120) int months,
+                                              @Parameter(description = "Meses de prevision despues del actual") @RequestParam(defaultValue = "12") @Min(0) @Max(360) int forecastMonths,
+                                              @Parameter(description = "Intereses previstos netos: descontando la retencion del 19 %") @RequestParam(defaultValue = "false") boolean net) {
+        return netWorthService.accountEvolution(id, months, forecastMonths, net);
     }
 
     @Operation(summary = "Intereses estimados",

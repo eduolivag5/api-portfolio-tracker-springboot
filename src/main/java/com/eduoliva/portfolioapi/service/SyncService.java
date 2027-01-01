@@ -20,6 +20,7 @@ import com.eduoliva.portfolioapi.entity.RecurringTransfer;
 import com.eduoliva.portfolioapi.entity.Transaction;
 import com.eduoliva.portfolioapi.entity.TransactionGroup;
 import com.eduoliva.portfolioapi.entity.Transfer;
+import com.eduoliva.portfolioapi.entity.VacationPlan;
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -44,7 +45,7 @@ public class SyncService {
     private static final List<Class<? extends BaseEntity>> SYNCED = List.of(
             Account.class, AccountBalanceSnapshot.class, Budget.class, BudgetRule.class, Category.class, CryptoAsset.class,
             CryptoTransaction.class, ExchangeRate.class, InvestmentAsset.class, InvestmentTransaction.class,
-            MonthlySummary.class, PlannedMovement.class, RecurringInvestment.class, RecurringTransaction.class, RecurringTransfer.class, Transaction.class, TransactionGroup.class, Transfer.class);
+            MonthlySummary.class, PlannedMovement.class, VacationPlan.class, RecurringInvestment.class, RecurringTransaction.class, RecurringTransfer.class, Transaction.class, TransactionGroup.class, Transfer.class);
 
     private final EntityManager em;
 
