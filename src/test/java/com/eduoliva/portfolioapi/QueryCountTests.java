@@ -65,7 +65,9 @@ class QueryCountTests {
         long queries = measure(() -> netWorth.evolution(12, 12));
 
         System.out.println("Consultas de la evolucion del patrimonio: " + queries);
-        assertThat(queries).isLessThanOrEqualTo(15);
+        // 15 de antes + 2 de los recurrentes y traspasos fijos programados (para la prevision de cada cuenta): no
+        // depende del numero de cuentas
+        assertThat(queries).isLessThanOrEqualTo(17);
     }
 
     @Test

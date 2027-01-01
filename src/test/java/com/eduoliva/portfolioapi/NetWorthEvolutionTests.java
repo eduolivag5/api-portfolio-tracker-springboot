@@ -30,6 +30,7 @@ import java.time.YearMonth;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.within;
 
 /** Evolucion del patrimonio y su prevision. */
 @SpringBootTest
@@ -58,40 +59,43 @@ class NetWorthEvolutionTests {
     }
 
     @Test
-    void historyStartsAtFirstMonthWithDataAndForecastFollowsTrend() {
+    void historyStartsAtFirstMonthWithDataAndForecastAddsUpTheAccounts() {
         Long checking = account("Corriente", AccountType.CHECKING, "1000");
+        balance(checking, "200", 4);
         balance(checking, "400", 3);
         balance(checking, "600", 2);
         balance(checking, "800", 1);
         // Las deudas restan tambien en el historico
         Long card = account("Visa", AccountType.CREDIT_CARD, "100");
-        balance(card, "100", 3);
+        balance(card, "100", 4);
 
         NetWorthEvolutionResponse evolution = netWorth.evolution(12, 12);
 
-        assertThat(evolution.history()).hasSize(4);
+        assertThat(evolution.history()).hasSize(5);
         assertThat(evolution.history()).extracting(NetWorthEvolutionResponse.Point::netWorth)
                 .usingElementComparator(BigDecimal::compareTo)
-                .containsExactly(new BigDecimal("300"), new BigDecimal("500"), new BigDecimal("700"), new BigDecimal("900"));
-        assertThat(evolution.history().getFirst().date()).isEqualTo(THIS_MONTH.minusMonths(3).atEndOfMonth());
+                .containsExactly(new BigDecimal("100"), new BigDecimal("300"), new BigDecimal("500"), new BigDecimal("700"), new BigDecimal("900"));
+        assertThat(evolution.history().getFirst().date()).isEqualTo(THIS_MONTH.minusMonths(4).atEndOfMonth());
         assertThat(evolution.history().getLast().date()).isEqualTo(TODAY);
         assertThat(evolution.history().getLast().debts()).isEqualByComparingTo("100");
 
-        // Crece 200 al mes en linea recta: sin dispersion, el intervalo se cierra sobre la prevision
-        assertThat(evolution.method()).isEqualTo("TREND");
-        assertThat(evolution.monthlyChange()).isEqualByComparingTo("200");
+        // La corriente recibe 200 al mes (3 meses completos): cada mes suma eso, y lo que queda de este la parte de
+        // sus dias. La tarjeta no cambia. Sin dispersion, el intervalo se cierra sobre la prevision
+        assertThat(evolution.method()).isEqualTo("ACCOUNTS");
         assertThat(evolution.forecast()).hasSize(12);
         NetWorthEvolutionResponse.ForecastPoint first = evolution.forecast().getFirst();
         assertThat(first.date()).isEqualTo(THIS_MONTH.plusMonths(1).atEndOfMonth());
-        assertThat(first.netWorth()).isEqualByComparingTo("1100");
-        assertThat(first.low()).isEqualByComparingTo("1100");
-        assertThat(first.high()).isEqualByComparingTo("1100");
-        assertThat(evolution.forecast().getLast().netWorth()).isEqualByComparingTo("3300");
+        assertThat(first.netWorth().doubleValue()).isCloseTo(900 + 200 * (1 + restOfMonth()), within(0.02));
+        assertThat(first.low()).isEqualByComparingTo(first.netWorth());
+        assertThat(first.high()).isEqualByComparingTo(first.netWorth());
+        assertThat(evolution.forecast().getLast().netWorth().doubleValue()).isCloseTo(900 + 200 * (12 + restOfMonth()), within(0.02));
+        assertThat(evolution.monthlyChange().doubleValue()).isCloseTo(200 * (12 + restOfMonth()) / 12, within(0.02));
     }
 
     @Test
     void plannedMovementsCountInTheForecast() {
         Long checking = account("Corriente", AccountType.CHECKING, "900");
+        balance(checking, "100", 4);
         balance(checking, "300", 3);
         balance(checking, "500", 2);
         balance(checking, "700", 1);
@@ -109,16 +113,17 @@ class NetWorthEvolutionTests {
 
         NetWorthEvolutionResponse evolution = netWorth.evolution(12, 12);
 
-        // La tendencia (+200 al mes) no cambia: lo planificado se suma aparte (gastos en negativo)
-        assertThat(evolution.monthlyChange()).isEqualByComparingTo("200");
+        // Lo que cambian las cuentas (+200 al mes) no incluye lo planificado: se suma aparte (gastos en negativo)
         assertThat(evolution.forecast()).extracting(NetWorthEvolutionResponse.ForecastPoint::planned)
                 .usingElementComparator(BigDecimal::compareTo)
                 .startsWith(new BigDecimal("-150"), new BigDecimal("200"), new BigDecimal("-100"), new BigDecimal("-100"));
-        assertThat(evolution.forecast().get(0).netWorth()).isEqualByComparingTo("950");
-        assertThat(evolution.forecast().get(0).low()).isEqualByComparingTo("950");
-        assertThat(evolution.forecast().get(1).netWorth()).isEqualByComparingTo("1500");
-        assertThat(evolution.forecast().get(2).netWorth()).isEqualByComparingTo("1400");
-        assertThat(evolution.forecast().getLast().netWorth()).isEqualByComparingTo("3200");
+        double[] expected = {-150, 200, -100};
+        for (int k = 0; k < expected.length; k++) {
+            assertThat(evolution.forecast().get(k).netWorth().doubleValue())
+                    .isCloseTo(900 + 200 * (k + 1 + restOfMonth()) + expected[k], within(0.02));
+        }
+        assertThat(evolution.forecast().get(0).low()).isEqualByComparingTo(evolution.forecast().get(0).netWorth());
+        assertThat(evolution.forecast().getLast().netWorth().doubleValue()).isCloseTo(900 + 200 * (12 + restOfMonth()) - 100, within(0.02));
         assertThat(evolution.forecast().getLast().planned()).isEqualByComparingTo("-100");
     }
 
@@ -169,31 +174,30 @@ class NetWorthEvolutionTests {
 
         NetWorthEvolutionResponse evolution = netWorth.evolution(12, 12);
 
-        assertThat(evolution.method()).isEqualTo("TREND");
+        assertThat(evolution.method()).isEqualTo("ACCOUNTS");
         NetWorthEvolutionResponse.ForecastPoint last = evolution.forecast().getLast();
+        // La paga extra no se repite: lo habitual es la mediana de los ultimos 6 meses (115), no la media
+        assertThat(last.netWorth().doubleValue()).isCloseTo(5100 + 115 * (12 + restOfMonth()), within(0.02));
         // Con la dispersion respecto a la recta el intervalo a un año era de unos 7.000; con la de cada mes, de unos 130
         assertThat(last.high().subtract(last.low())).isLessThan(new BigDecimal("1000"));
         assertThat(last.low()).isLessThan(last.netWorth());
     }
 
     @Test
-    void withLittleHistoryForecastUsesAverageSavings() {
-        account("Corriente", AccountType.CHECKING, "5000");
-        movement(TransactionType.INCOME, "2000", 1);
-        movement(TransactionType.EXPENSE, "1400", 1);
-        movement(TransactionType.INCOME, "2000", 2);
-        movement(TransactionType.EXPENSE, "1600", 2);
+    void withLittleHistoryOnlyInterestAndRecurringCount() {
+        // Un saldo anterior suelto no se toma como lo habitual (se repetiria todos los meses)
+        Long savings = accounts.create(new AccountRequest("Remunerada", AccountType.REMUNERATED, null, null, new BigDecimal("12000"),
+                null, new BigDecimal("2"), null, null, null, null, null, null, null)).id();
+        balance(savings, "2000", 1);
 
         NetWorthEvolutionResponse evolution = netWorth.evolution(12, 6);
 
-        assertThat(evolution.history()).hasSize(1);
-        assertThat(evolution.method()).isEqualTo("SAVINGS");
-        assertThat(evolution.monthlyChange()).isEqualByComparingTo("500");
+        assertThat(evolution.history()).hasSize(2);
+        assertThat(evolution.method()).isEqualTo("ACCOUNTS");
+        // Solo los intereses, compuestos: 12.000 x 2 % / 12 = 20 al mes, este mes incluido
         assertThat(evolution.forecast()).hasSize(6);
-        assertThat(evolution.forecast().getLast().netWorth()).isEqualByComparingTo("8000");
-        // Ahorro de 600 y 400: hay dispersion, asi que el intervalo se abre
-        assertThat(evolution.forecast().getLast().low()).isLessThan(evolution.forecast().getLast().netWorth());
-        assertThat(evolution.forecast().getLast().high()).isGreaterThan(evolution.forecast().getLast().netWorth());
+        assertThat(evolution.forecast().getFirst().netWorth().doubleValue()).isCloseTo(12000 * Math.pow(1 + 0.02 / 12, 2), within(0.05));
+        assertThat(evolution.forecast().getLast().netWorth().doubleValue()).isCloseTo(12000 * Math.pow(1 + 0.02 / 12, 7), within(0.1));
     }
 
     @Test
@@ -280,8 +284,8 @@ class NetWorthEvolutionTests {
                 THIS_MONTH.minusMonths(monthsAgo).atEndOfMonth(), null));
     }
 
-    private void movement(TransactionType type, String amount, int monthsAgo) {
-        transactions.create(new TransactionRequest(type, new BigDecimal(amount), null,
-                THIS_MONTH.minusMonths(monthsAgo).atDay(10), "Movimiento", null, null, null, null, null, null));
+    /** Parte del mes actual que queda por delante: lo habitual de este mes solo cuenta por esos dias. */
+    private static double restOfMonth() {
+        return (THIS_MONTH.lengthOfMonth() - TODAY.getDayOfMonth()) / (double) THIS_MONTH.lengthOfMonth();
     }
 }

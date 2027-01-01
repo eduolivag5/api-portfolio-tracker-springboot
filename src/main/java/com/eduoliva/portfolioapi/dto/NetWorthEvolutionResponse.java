@@ -13,10 +13,10 @@ public record NetWorthEvolutionResponse(
                 + "Empieza en el primer mes con datos") List<Point> history,
         @Schema(description = "Prevision a fin de cada mes siguiente. Vacia si no hay datos para estimarla") List<ForecastPoint> forecast,
         @Schema(description = """
-                Como se ha estimado la prevision: `TREND` (tendencia del historico, con 3 meses o mas de datos), \
-                `SAVINGS` (ahorro medio mensual de los movimientos, si hay poco historico) o `NONE` (sin datos)""",
-                example = "TREND") String method,
-        @Schema(description = "Variacion mensual estimada que se usa en la prevision. `null` si no hay prevision", example = "450.00")
+                Como se ha estimado la prevision: `ACCOUNTS` (suma de la prevision de cada cuenta: recurrentes, lo habitual \
+                de sus otros movimientos e intereses) o `NONE` (sin datos)""",
+                example = "ACCOUNTS") String method,
+        @Schema(description = "Lo que cambian de media al mes las cuentas en la prevision, sin lo planificado. `null` si no hay prevision", example = "450.00")
         BigDecimal monthlyChange
 ) {
 
