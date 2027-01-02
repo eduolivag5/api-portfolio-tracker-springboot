@@ -6,6 +6,7 @@ import jakarta.persistence.Table;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.ColumnDefault;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -46,4 +47,9 @@ public class CryptoAsset extends BaseEntity {
 
     @Column(name = "target_price_currency", length = 3)
     private String targetPriceCurrency;
+
+    /** En favoritos: solo de estas salen en el inicio los avisos de caidas lejos del precio objetivo. */
+    @ColumnDefault("false")
+    @Column(nullable = false)
+    private boolean favorite;
 }

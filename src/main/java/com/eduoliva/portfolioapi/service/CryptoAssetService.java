@@ -78,6 +78,13 @@ public class CryptoAssetService {
         return CryptoAssetResponse.from(asset);
     }
 
+    /** Marca o quita la moneda de favoritos. */
+    public CryptoAssetResponse updateFavorite(Long id, boolean favorite) {
+        CryptoAsset asset = getEntity(id);
+        asset.setFavorite(favorite);
+        return CryptoAssetResponse.from(asset);
+    }
+
     public void delete(Long id) {
         assetRepository.delete(getEntity(id));
     }

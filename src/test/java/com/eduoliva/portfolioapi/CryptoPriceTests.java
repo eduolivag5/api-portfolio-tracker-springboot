@@ -89,6 +89,16 @@ class CryptoPriceTests {
     }
 
     @Test
+    void coinsCanBeMarkedAsFavorite() {
+        Long btc = assets.create(new CryptoAssetRequest("BTC", "Bitcoin", "1", null, null, null)).id();
+        assertThat(assets.findById(btc).favorite()).isFalse();
+
+        assertThat(assets.updateFavorite(btc, true).favorite()).isTrue();
+        assertThat(assets.findAll()).filteredOn(a -> a.id().equals(btc)).singleElement().satisfies(a -> assertThat(a.favorite()).isTrue());
+        assertThat(assets.updateFavorite(btc, false).favorite()).isFalse();
+    }
+
+    @Test
     void usesRankingPriceWhenQuoteComesInAnotherCurrency() {
         Long sol = assets.create(new CryptoAssetRequest("SOL", "Solana", "5426", null, null, null)).id();
         when(client.quotes(any(), eq("USD"))).thenReturn(Map.of(

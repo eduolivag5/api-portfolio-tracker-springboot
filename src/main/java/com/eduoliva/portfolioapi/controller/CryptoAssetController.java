@@ -6,6 +6,7 @@ import com.eduoliva.portfolioapi.dto.CryptoAssetRequest;
 import com.eduoliva.portfolioapi.dto.CryptoAssetResponse;
 import com.eduoliva.portfolioapi.dto.CryptoHoldingResponse;
 import com.eduoliva.portfolioapi.dto.CryptoPriceUpdateRequest;
+import com.eduoliva.portfolioapi.dto.CryptoFavoriteRequest;
 import com.eduoliva.portfolioapi.dto.CryptoTargetPriceRequest;
 import com.eduoliva.portfolioapi.service.CryptoAssetService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -124,6 +125,17 @@ public class CryptoAssetController {
     public CryptoAssetResponse updateTargetPrice(@Parameter(description = "Id del criptoactivo") @PathVariable Long id,
                                                  @Valid @RequestBody CryptoTargetPriceRequest request) {
         return assetService.updateTargetPrice(id, request.price(), request.currency());
+    }
+
+    @Operation(summary = "Favorito",
+            description = "Marca o quita la moneda de favoritos. Los avisos del inicio sobre caidas solo salen de las favoritas.")
+    @ApiResponse(responseCode = "200", description = "OK")
+    @ApiErrors.BadRequest
+    @ApiErrors.NotFound
+    @PutMapping("/{id}/favorite")
+    public CryptoAssetResponse updateFavorite(@Parameter(description = "Id del criptoactivo") @PathVariable Long id,
+                                              @Valid @RequestBody CryptoFavoriteRequest request) {
+        return assetService.updateFavorite(id, request.favorite());
     }
 
     @Operation(summary = "Eliminar un criptoactivo", description = "Borra el criptoactivo **y todas sus operaciones**.")
